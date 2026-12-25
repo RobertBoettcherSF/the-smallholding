@@ -33,4 +33,17 @@ for (const s of seeds) {
   w.sh_sync();
   out.push(`S ${hex(s)} ${w.sh_text(2, 0)} ${w.sh_cue_count()}`);
 }
+w.sh_founder_clear();
+for (const b of new TextEncoder().encode("Toivo")) w.sh_founder_char(b);
+w.sh_new(42, 1);
+w.sh_founder_clear();
+for (let i = 0; i < 3; i++) w.move_player(-1, 0);
+w.move_player(-1, 0);
+w.interact();
+line(0x70110);
+for (let y = 1; y <= 20; y++) w.sh_auto_year(0x70110);
+line(0x70110);
+w.sh_sync();
+const full = w.sh_text(2, 0);
+out.push(`T ${full} ${w.sh_text(3, 64)}`);
 console.log(out.join("\n"));

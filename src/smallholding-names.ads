@@ -31,6 +31,9 @@ package Smallholding.Names is
      "Munus-iggal|" &
      "Lugal-ushum|En-metena|Ur-Namma|Nin-kagina|Geme-Nanna|Nin-shubur|";
    --  Name I is All_Names (First (I) .. Last (I)).
+   --  A Name_Ref of Custom means the founder name the player typed.
+   Custom : constant := 64;
+
    function First (I : Name_Index) return Positive;
    function Last (I : Name_Index) return Natural;
    function Is_Female (I : Name_Index) return Boolean is

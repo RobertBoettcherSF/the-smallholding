@@ -18,7 +18,7 @@ package body Smallholding.Wasm_Api is
    Tile_W    : constant := 4;
    Seg_W     : constant := 20;
    Str_W     : constant := 10;
-   Per_W     : constant := 24;
+   Per_W     : constant := 28;
    House_W   : constant := 4;
    Off_W     : constant := 10;
    Work_W    : constant := 10;
@@ -45,10 +45,28 @@ package body Smallholding.Wasm_Api is
    function To_Int (A : System.Address) return Integer is
      (Integer (To_Integer (A) mod 2 ** 31));
 
+   Pend     : String (1 .. 24);
+   Pend_Len : Natural := 0;
+
+   function Founder_Clear return Integer is
+   begin
+      Pend_Len := 0;
+      return 0;
+   end Founder_Clear;
+
+   function Founder_Char (C : Integer) return Integer is
+   begin
+      if C in 32 .. 255 and then C /= 127 and then Pend_Len < Pend'Last then
+         Pend_Len := Pend_Len + 1;
+         Pend (Pend_Len) := Character'Val (C);
+      end if;
+      return Pend_Len;
+   end Founder_Char;
+
    function New_Game (Seed : Unsigned_32; Band : Integer) return Integer is
    begin
       Sim.New_Game (Seed, (if Band in 0 .. 2 then Types.Band'Val (Band)
-                           else Moderate));
+                           else Moderate), Pend (1 .. Pend_Len));
       return 0;
    end New_Game;
 
@@ -192,7 +210,10 @@ package body Smallholding.Wasm_Api is
                  + 32768 * B (M.Lifted) + 65536 * B (M.Waterlogged)
                  + 131072 * B (M.Flood_Hit) + 262144 * B (M.Sown)
                  + 524288 * B (M.Compost_Bonus)
-                 + 1048576 * B (M.Command /= 0);
+                 + 1048576 * B (M.Command /= 0)
+                 + 2097152 * Home_Part'Pos (Home_Part_At (X, Y))
+                 + 8388608 * B (M.Struct /= 0
+                                and then G.Structs (M.Struct).Door_Open);
                View (I + 1) := Integer'Min (M.Water, 32767)
                  + 65536 * Crops.Need (M.Crop_Now);
                View (I + 2) := M.Salinity + 256 * M.Seg + 65536 * M.Struct;
@@ -274,6 +295,12 @@ package body Smallholding.Wasm_Api is
                View (I + 21) := B (R.Literate);
                View (I + 22) := R.Out_Spouse;
                View (I + 23) := R.Out_House + 65536 * B (P = G.Head);
+               if R.St = Living then
+                  View (I + 24) := R.Pos_X;
+                  View (I + 25) := R.Pos_Y;
+                  View (I + 26) := Family.Kin_Code (P);
+                  View (I + 27) := R.Father + 1024 * R.Mother;
+               end if;
             end if;
          end;
       end loop;
@@ -354,7 +381,7 @@ package body Smallholding.Wasm_Api is
          when 2 => Report.Build_Full;
          when 3 =>
             Report.Clear;
-            if Arg in Names.Name_Index then
+            if Arg in Names.Name_Index or else Arg = Names.Custom then
                Report.Put_Name (Arg);
             end if;
          when 4 =>

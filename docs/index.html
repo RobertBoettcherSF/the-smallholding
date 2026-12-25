@@ -59,10 +59,11 @@ pre.rep { white-space:pre-wrap; font-size:12.5px; background:#17130e; padding:8p
   <button id="bYear" title="End the year (Shift+Y)">End year <kbd>⇧Y</kbd></button>
   <button id="bAuto" title="Let the Auto steward play (Shift+A)">Auto: off <kbd>⇧A</kbd></button>
   <button id="bSound" title="Sound is off by default (Shift+S)">Sound: off <kbd>⇧S</kbd></button>
-  <span class="muted">Seed</span><input id="seed" size="8" value="1">
+  <span class="muted">Founder</span><input id="founder" size="10" maxlength="24" placeholder="Toivo" title="Name of the Head of Household (blank keeps the Sumerian founder); Enter starts">
+  <span class="muted">Seed</span><input id="seed" size="6" value="1">
   <select id="band"><option value="0">Soft</option><option value="1" selected>Moderate</option><option value="2">Harsh</option></select>
   <button id="bNew">New holding</button>
-  <span id="stamp" class="muted"></span>
+  <span id="stamp" title="Build version" style="margin-left:auto;padding:2px 8px;border:1px solid var(--clay);border-radius:10px;color:var(--accent);font:600 12px monospace">v…</span>
 </header>
 <div id="hud"></div>
 <main>

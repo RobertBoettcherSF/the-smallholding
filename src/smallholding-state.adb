@@ -44,6 +44,10 @@ package body Smallholding.State is
       G.Ever_Tribute := False;
       G.Debt_Strikes := 0;
       G.Seed_Kept := 0;
+      G.Founder_Len := 0;
+      for I in G.Founder'Range loop
+         G.Founder (I) := ' ';
+      end loop;
       G.Sheep := 0;
       G.Oxen := 0;
       G.River := Normal;
@@ -162,6 +166,57 @@ package body Smallholding.State is
       return N;
    end Count_Built;
 
+   function Home_Struct return Struct_Ref is
+   begin
+      for S in Struct_Id loop
+         if G.Structs (S).Used and then G.Structs (S).Done
+           and then G.Structs (S).Kind = Homestead
+         then
+            return S;
+         end if;
+      end loop;
+      return 0;
+   end Home_Struct;
+
+   function Home_Part_At (X, Y : Integer) return Home_Part is
+      S  : Struct_Ref;
+      DX, DY : Integer;
+   begin
+      if X not in Coord or else Y not in Coord then
+         return Not_Home;
+      end if;
+      S := G.Map (X, Y).Struct;
+      if S = 0 or else not G.Structs (S).Done
+        or else G.Structs (S).Kind /= Homestead
+      then
+         return Not_Home;
+      end if;
+      DX := X - G.Structs (S).X;
+      DY := Y - G.Structs (S).Y;
+      if DX in 1 .. 3 and then DY in 1 .. 3 then
+         return Floor;
+      elsif DX = 4 and then DY = 2 then
+         return Door;
+      else
+         return Wall;
+      end if;
+   end Home_Part_At;
+
+   function Person_At (X, Y : Integer) return Person_Ref is
+   begin
+      if X <= 0 or else Y <= 0 then
+         return 0;
+      end if;
+      for P in Person_Id loop
+         if G.People (P).St = Living and then G.People (P).Pos_X = X
+           and then G.People (P).Pos_Y = Y
+         then
+            return P;
+         end if;
+      end loop;
+      return 0;
+   end Person_At;
+
    function Hash return Unsigned_64 is
       H : Unsigned_64 := 14_695_981_039_346_656_037;
    begin
@@ -203,7 +258,7 @@ package body Smallholding.State is
          if S.Used then
             Fold (H, Structure_Kind'Pos (S.Kind) + 16 * S.X + 2048 * S.Y);
             Fold (H, Boolean'Pos (S.Done) + 2 * S.Condition + 256 * S.Fill
-                  + 32768 * S.Composted);
+                  + 32768 * S.Composted + 2 ** 28 * Boolean'Pos (S.Door_Open));
          end if;
       end loop;
       for P of G.People loop
@@ -214,6 +269,7 @@ package body Smallholding.State is
             Fold (H, P.Spouse + 128 * Office_Kind'Pos (P.Office));
             Fold (H, P.Earned_Life);
             Fold (H, P.Spent_Life);
+            Fold (H, P.Pos_X + 128 * P.Pos_Y);
          end if;
       end loop;
       for O of G.Offices loop
@@ -231,6 +287,10 @@ package body Smallholding.State is
       end loop;
       Fold (H, G.Debt);
       Fold (H, G.Player_X + 128 * G.Player_Y);
+      Fold (H, G.Founder_Len);
+      for I in 1 .. G.Founder_Len loop
+         Fold (H, Character'Pos (G.Founder (I)));
+      end loop;
       Fold (H, G.Sheep + 65536 * G.Oxen);
       Fold (H, G.Head + 256 * G.Ration + 65536 * G.Gangs_Wanted);
       for L in Line loop

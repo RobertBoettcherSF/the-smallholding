@@ -130,6 +130,7 @@ package Smallholding.Types is
    E_Adjacent : constant := -15;
    E_Tier     : constant := -16;
    E_Fitted   : constant := -17;
+   E_Wall     : constant := -18;   --  a mudbrick wall blocks the way
 
    type Tile is record
       Terr          : Terrain := Steppe;
@@ -192,7 +193,12 @@ package Smallholding.Types is
       Condition : Percent := 100;
       Fill      : Percent := 0;      --  waste pit fill level
       Composted : Natural := 0;      --  years of compost spread nearby
+      Door_Open : Boolean := False;  --  homestead door (+ shut, / open)
    end record;
+
+   --  The walk-in homestead: a 5 x 5 mudbrick hull, one door on the east
+   --  wall, a 3 x 3 floor inside.
+   type Home_Part is (Not_Home, Wall, Door, Floor);
    type Struct_Array is array (Struct_Id) of Structure;
 
    type Person is record
@@ -219,6 +225,7 @@ package Smallholding.Types is
       Earned_Life  : Amount := 0;
       Spent_Yr     : Amount := 0;
       Spent_Life   : Amount := 0;
+      Pos_X, Pos_Y : Natural := 0;     --  where they stand on the map (0 = away)
    end record;
    type People_Array is array (Person_Id) of Person;
 
@@ -344,6 +351,8 @@ package Smallholding.Types is
       Face_X       : Integer range -1 .. 1 := 1;
       Face_Y       : Integer range -1 .. 1 := 0;
       Dispensed_Year : Integer := 0;
+      Founder      : String (1 .. 24) := [others => ' '];   --  custom founder name
+      Founder_Len  : Natural := 0;                           --  0 = the Sumerian default
    end record;
 
 end Smallholding.Types;

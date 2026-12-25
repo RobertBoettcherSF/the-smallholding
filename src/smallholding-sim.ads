@@ -9,7 +9,9 @@ package Smallholding.Sim is
    --  One worker-year (100 labour points) tends this many tiles (2 ha).
    Tiles_Per_Unit : constant := 200;
 
-   procedure New_Game (Seed : Unsigned_32; Diff : Band);
+   --  Founder: the Head of Household's name as typed (printable bytes, at
+   --  most 24); blank keeps the deterministic Sumerian founder.
+   procedure New_Game (Seed : Unsigned_32; Diff : Band; Founder : String := "");
 
    --  Actions return 0 or a positive id, or a negative error code.
    function Plan_Canal (T : Tier; X0, Y0, X1, Y1 : Integer; Parent : Integer)
@@ -43,7 +45,11 @@ package Smallholding.Sim is
    function Move_Player (DX, DY : Integer) return Integer;
    --  Interacts with the station underfoot or ahead. Result codes:
    --  1 Food Dispenser, 2 waste composted, 3 waste pit empty, 4 well,
-   --  5 gate turned, 6 building, 7 plot, 8 canal, 9 river, 0 nothing.
+   --  5 gate turned, 6 building, 7 plot, 8 canal, 9 river, 0 nothing,
+   --  10 family member (Last_Amount = person), 11 door opened, 12 door
+   --  closed, 13 inside the homestead, 14 someone stands in the doorway.
+   --  Moving: walls block (E_Wall); bumping the shut door opens it (1);
+   --  bumping a family member greets them (2).
    function Interact return Integer;
    function Dispense return Integer;
 

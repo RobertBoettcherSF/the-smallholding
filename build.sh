@@ -38,11 +38,12 @@ node -e 'const m = new WebAssembly.Module(require("fs").readFileSync(process.arg
 cp obj/wasm/smallholding.wasm "$OUT/smallholding.wasm"
 MAJOR=$(sed -n 's/.*Version_Major : constant := \([0-9]*\);.*/\1/p' src/smallholding.ads)
 MINOR=$(sed -n 's/.*Version_Minor : constant := \([0-9]*\);.*/\1/p' src/smallholding.ads)
+PATCH=$(sed -n 's/.*Version_Patch : constant := \([0-9]*\);.*/\1/p' src/smallholding.ads)
 SHA=$(git rev-parse --short=7 HEAD 2>/dev/null || echo nogit)
 DIRTY=""
 if [ "$SHA" != nogit ] && [ -n "$(git status --porcelain --untracked-files=no -- . ':!docs/smallholding.wasm' ':!docs/version.txt')" ]; then
   DIRTY="+"
 fi
-STAMP="v$MAJOR.$MINOR b$(TZ=Europe/Berlin date +%Y%m%d-%H%M) $SHA$DIRTY"
+STAMP="v$MAJOR.$MINOR.${PATCH:-0} b$(TZ=Europe/Berlin date +%Y%m%d-%H%M) $SHA$DIRTY"
 printf '%s\n' "$STAMP" > "$OUT/version.txt"
 echo "wasm ok: $OUT/smallholding.wasm ($(wc -c < "$OUT/smallholding.wasm") bytes) $STAMP"

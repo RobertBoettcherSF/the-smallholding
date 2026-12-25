@@ -6,6 +6,7 @@ with Smallholding.Family;
 with Smallholding.Offices;
 with Smallholding.Economy;
 with Smallholding.Events;
+with Smallholding.Names;
 
 package body Smallholding.Sim is
 
@@ -76,16 +77,28 @@ package body Smallholding.Sim is
       Hydraulics.Complete_Segment (Id);
       Hydraulics.Add_Segment (Field_Canal, 16, 43, 16, 49, 1, Id);
       Hydraulics.Complete_Segment (Id);
-      Hydraulics.Add_Structure (Homestead, 3, 36, St);
+      --  The walk-in homestead: a 5 x 5 mudbrick hull on the levee with
+      --  its door at (7, 36) facing the fields; the Food Dispenser and the
+      --  Waste Disposal pit flank the beaten path just outside the door.
+      Hydraulics.Add_Structure (Homestead, 3, 34, St);
       Hydraulics.Complete_Structure (St);
-      Hydraulics.Add_Structure (Food_Dispenser, 6, 37, St);
+      Hydraulics.Add_Structure (Food_Dispenser, 8, 35, St);
       Hydraulics.Complete_Structure (St);
       Hydraulics.Add_Structure (Well, 7, 45, St);
       Hydraulics.Complete_Structure (St);
-      Hydraulics.Add_Structure (Waste_Disposal, 3, 33, St);
+      Hydraulics.Add_Structure (Waste_Disposal, 8, 37, St);
       Hydraulics.Complete_Structure (St);
+      G.Map (8, 36).Plot := False;   --  the path to the door
+      --  A kitchen strip between the house and the primary canal makes up
+      --  the plots the walled house now covers.
+      for X in 3 .. 8 loop
+         for Y in 39 .. 40 loop
+            G.Map (X, Y).Plot := True;
+         end loop;
+      end loop;
       N := Crops.Plant (7, 43, 13, 49, Barley);
       N := Crops.Plant (7, 34, 13, 40, Barley);
+      N := Crops.Plant (3, 39, 6, 40, Barley);
       N := Crops.Plant (14, 43, 15, 49, Emmer);
       N := Crops.Plant (14, 34, 15, 37, Sesame);
       N := Crops.Plant (4, 44, 6, 47, Date_Palm);
@@ -104,21 +117,38 @@ package body Smallholding.Sim is
       G.Stores (Silver) := 10;
       G.Sheep := 12;
       G.Oxen := 2;
-      G.Player_X := 7;
-      G.Player_Y := 38;
+      G.Player_X := 8;     --  on the doorstep
+      G.Player_Y := 36;
       G.Cue_Count := 0;
    end Starting_Holding;
 
-   procedure New_Game (Seed : Unsigned_32; Diff : Band) is
+   procedure New_Game (Seed : Unsigned_32; Diff : Band; Founder : String := "") is
    begin
       Reset (Seed, Diff);
+      for C of Founder loop
+         if G.Founder_Len < G.Founder'Last
+           and then Character'Pos (C) >= 32 and then Character'Pos (C) /= 127
+           and then (G.Founder_Len > 0 or else C /= ' ')
+         then
+            G.Founder_Len := G.Founder_Len + 1;
+            G.Founder (G.Founder_Len) := C;
+         end if;
+      end loop;
+      while G.Founder_Len > 0 and then G.Founder (G.Founder_Len) = ' ' loop
+         G.Founder_Len := G.Founder_Len - 1;
+      end loop;
       Grid.Generate;
       Family.Init_Household;
+      if G.Founder_Len > 0 then
+         G.People (G.Head).Name := Names.Custom;
+         G.Houses (1).Name := Names.Custom;
+      end if;
       Offices.Init;
       Starting_Holding;
       Crops.Count_Fields;
       Events.Draw_River;
       G.Peak_Grain := Grain;
+      Family.Place_At_Home;
    end New_Game;
 
    function Running return Boolean is (G.Ended = Running);
@@ -379,13 +409,17 @@ package body Smallholding.Sim is
       if not Running then
          return E_Ended;
       end if;
-      return Offices.Appoint (O, P);
+      return R : constant Integer := Offices.Appoint (O, P) do
+         Family.Place_At_Home;
+      end return;
    end Appoint;
 
    function Dismiss (O : Real_Office) return Integer is
    begin
       Log (16, Office_Kind'Pos (O), 0, 0, 0, 0);
-      return Offices.Dismiss (O);
+      return R : constant Integer := Offices.Dismiss (O) do
+         Family.Place_At_Home;
+      end return;
    end Dismiss;
 
    function Borrow (N : Integer) return Integer is
@@ -493,6 +527,30 @@ package body Smallholding.Sim is
       if G.Map (NX, NY).Terr = River then
          return E_River;
       end if;
+      case Home_Part_At (NX, NY) is
+         when Wall =>
+            return E_Wall;
+         when Door =>
+            if not G.Structs (G.Map (NX, NY).Struct).Door_Open then
+               --  Bumping the shut door opens it; the @ stays put.
+               G.Structs (G.Map (NX, NY).Struct).Door_Open := True;
+               G.Last_Act := 11;
+               Push_Cue (Cue_Gate);
+               return 1;
+            end if;
+         when others =>
+            null;
+      end case;
+      declare
+         P : constant Person_Ref := Person_At (NX, NY);
+      begin
+         if P /= 0 then
+            --  Bumping a family member greets them.
+            G.Last_Act := 10;
+            G.Last_Amount := P;
+            return 2;
+         end if;
+      end;
       G.Player_X := NX;
       G.Player_Y := NY;
       Push_Cue (Cue_Step);
@@ -503,6 +561,10 @@ package body Smallholding.Sim is
       M : constant Tile := G.Map (X, Y);
       Cleared : Natural;
    begin
+      if Home_Part_At (X, Y) = Floor then
+         G.Last_Amount := Family.Living_Count;
+         return 13;   --  inside the homestead
+      end if;
       if M.Struct /= 0 and then G.Structs (M.Struct).Done then
          case G.Structs (M.Struct).Kind is
             when Food_Dispenser =>
@@ -552,6 +614,41 @@ package body Smallholding.Sim is
       AY : constant Integer := G.Player_Y + G.Face_Y;
    begin
       Log (21, G.Player_X, G.Player_Y, G.Face_X, G.Face_Y, 0);
+      --  Facing a family member or the homestead door comes first.
+      if Grid.In_Map (AX, AY) and then (G.Face_X /= 0 or else G.Face_Y /= 0) then
+         if Person_At (AX, AY) /= 0 then
+            G.Last_Amount := Person_At (AX, AY);
+            G.Last_Act := 10;
+            return 10;
+         end if;
+      end if;
+      for K in 1 .. 2 loop
+         declare
+            X : constant Integer := (if K = 1 then AX else G.Player_X);
+            Y : constant Integer := (if K = 1 then AY else G.Player_Y);
+         begin
+            if Home_Part_At (X, Y) = Door then
+               declare
+                  Dr : Structure renames G.Structs (G.Map (X, Y).Struct);
+               begin
+                  if not Dr.Door_Open then
+                     Dr.Door_Open := True;
+                     R := 11;
+                  elsif (X = G.Player_X and then Y = G.Player_Y)
+                    or else Person_At (X, Y) /= 0
+                  then
+                     R := 14;   --  someone stands in the doorway
+                  else
+                     Dr.Door_Open := False;
+                     R := 12;
+                  end if;
+                  Push_Cue (Cue_Gate);
+                  G.Last_Act := R;
+                  return R;
+               end;
+            end if;
+         end;
+      end loop;
       R := Interact_At (G.Player_X, G.Player_Y);
       if R = 0 or else R = 7 then
          if Grid.In_Map (AX, AY) then
@@ -869,6 +966,7 @@ package body Smallholding.Sim is
          Push_Cue (Cue_Alert);
          return;
       end if;
+      Family.Place_At_Home;
       --  Step 1 of the next year.
       G.Year := G.Year + 1;
       Events.Draw_River;

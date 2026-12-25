@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const dir = process.argv[2] || "docs";
 const els = {};
 function el(id) {
-  if (!els[id]) els[id] = { id, style: {}, innerHTML: "", textContent: "", value: id === "seed" ? "3" : id === "band" ? "1" : id === "tool" ? "inspect" : "",
+  if (!els[id]) els[id] = { id, style: {}, innerHTML: "", textContent: "", value: id === "seed" ? "3" : id === "founder" ? "Toivo" : id === "band" ? "1" : id === "tool" ? "inspect" : "",
     classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, v) { (v ?? !this._s.has(c)) ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } },
     childNodes: [], clientWidth: 900, clientHeight: 600, width: 0, height: 0,
     addEventListener() {}, insertBefore(n) { this.childNodes.unshift(n); }, removeChild() { this.childNodes.pop(); }, get lastChild() { return null; }, get firstChild() { return null; },
@@ -23,10 +23,20 @@ let started = false;
 const t = globalThis.__t;
 await t.boot();
 if (process.env.DUMP) { console.log(els.term.innerHTML.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").split("\n").slice(0, 40).map(l => l.slice(0, 84)).join("\n")); console.log(els.status.textContent); console.log(els.hud.innerHTML.replace(/<[^>]+>/g, "")); }
-t.move(1, 0); t.move(0, 1); t.move(-1, -1); t.interact();
+t.move(-1, 0); t.move(-1, 0); t.move(-1, 0);
+if (!/Homestead interior/.test(els.status.textContent)) throw new Error("the @ did not get inside the homestead: " + els.status.textContent);
+t.move(-1, 0);
+const greet = els.selection.innerHTML;
+if (!/Wife/.test(greet)) throw new Error("bumping the wife did not greet her: " + greet);
+t.openDesk(7);
+if (!/Toivo/.test(els.deskMod.innerHTML)) throw new Error("the Family Ledger does not show Toivo");
+if (!/Toivo/.test(els.status.textContent)) throw new Error("Underfoot does not name Toivo");
+const term = els.term.innerHTML.replace(/<[^>]+>/g, "");
+if (!/[wc]/.test(term) || !/#/.test(term)) throw new Error("family or walls missing in the terminal view");
+t.move(1, 0); t.move(1, 0); t.move(1, 0); t.interact();
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
 t.toggleView(); t.refresh(); t.toggleLayer(); t.refresh(); t.toggleView();
 t.endYear();
 for (let y = 0; y < 30 && !t.H(1); y++) { t.W().sh_auto_year(0x5EED ^ 3); t.refresh(); }
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
-console.log("page ok: year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");
+console.log("page ok: founder Toivo, walked in through the door, greeted the wife; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");

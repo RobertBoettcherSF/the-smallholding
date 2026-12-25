@@ -567,4 +567,108 @@ package body Smallholding.Family is
       end if;
    end Year_Pass;
 
+   function Kin_Code (P : Person_Id) return Natural is
+      H : constant Person_Ref := G.Head;
+      R : Person renames G.People (P);
+      function Child_Of_Head (Q : Person_Ref) return Boolean is
+        (Q /= 0 and then H /= 0
+         and then (G.People (Q).Father = H or else G.People (Q).Mother = H));
+   begin
+      if H = 0 then
+         return 7;
+      elsif P = H then
+         return 0;
+      elsif G.People (H).Spouse = P then
+         return 1;
+      elsif Child_Of_Head (P) then
+         return 2;
+      elsif G.People (H).Father = P or else G.People (H).Mother = P then
+         return 3;
+      elsif Child_Of_Head (R.Father) or else Child_Of_Head (R.Mother) then
+         return 4;
+      elsif (R.Father /= 0 and then R.Father = G.People (H).Father)
+        or else (R.Mother /= 0 and then R.Mother = G.People (H).Mother)
+      then
+         return 5;
+      elsif Child_Of_Head (R.Spouse) then
+         return 6;
+      else
+         return 7;
+      end if;
+   end Kin_Code;
+
+   procedure Place_At_Home is
+      S : constant Struct_Ref := Home_Struct;
+      type Offs is array (1 .. 8) of Integer;
+      Inner_X : constant Offs := [2, 1, 2, 3, 1, 1, 2, 3];
+      Inner_Y : constant Offs := [2, 1, 1, 1, 2, 3, 3, 3];
+      Next : Natural := 1;
+
+      function Lives_Home (P : Person_Id) return Boolean is
+        (G.People (P).St = Living and then P /= G.Head
+         and then (Location_Ref (P) = 0 or else Location_Ref (P) = S));
+
+      function Free_Outside (X, Y : Integer) return Boolean is
+        (X in Coord and then Y in Coord
+         and then G.Map (X, Y).Terr /= River
+         and then G.Map (X, Y).Canal = No_Canal
+         and then G.Map (X, Y).Struct = 0
+         and then not (X = Door_X (S) + 1 and then Y = Door_Y (S))
+         and then not (X = G.Player_X and then Y = G.Player_Y)
+         and then Person_At (X, Y) = 0);
+
+      procedure Stand (P : Person_Id) is
+         X0 : constant Integer := G.Structs (S).X;
+         Y0 : constant Integer := G.Structs (S).Y;
+      begin
+         --  Inside first: eight floor tiles.
+         while Next <= 8 loop
+            declare
+               X : constant Integer := X0 + Inner_X (Next);
+               Y : constant Integer := Y0 + Inner_Y (Next);
+            begin
+               Next := Next + 1;
+               if not (X = G.Player_X and then Y = G.Player_Y) then
+                  G.People (P).Pos_X := X;
+                  G.People (P).Pos_Y := Y;
+                  return;
+               end if;
+            end;
+         end loop;
+         --  A large family: the ring of ground around the walls.
+         for D in 1 .. 2 loop
+            for DY in -D .. 4 + D loop
+               for DX in -D .. 4 + D loop
+                  if (DX in -D | 4 + D or else DY in -D | 4 + D)
+                    and then Free_Outside (X0 + DX, Y0 + DY)
+                  then
+                     G.People (P).Pos_X := X0 + DX;
+                     G.People (P).Pos_Y := Y0 + DY;
+                     return;
+                  end if;
+               end loop;
+            end loop;
+         end loop;
+      end Stand;
+   begin
+      for P in Person_Id loop
+         G.People (P).Pos_X := 0;
+         G.People (P).Pos_Y := 0;
+      end loop;
+      if S = 0 then
+         return;
+      end if;
+      --  The spouse first, then the others in ledger order.
+      if G.Head /= 0 and then G.People (G.Head).Spouse /= 0
+        and then Lives_Home (G.People (G.Head).Spouse)
+      then
+         Stand (G.People (G.Head).Spouse);
+      end if;
+      for P in Person_Id loop
+         if Lives_Home (P) and then G.People (P).Pos_X = 0 then
+            Stand (P);
+         end if;
+      end loop;
+   end Place_At_Home;
+
 end Smallholding.Family;

@@ -38,7 +38,37 @@ var ERR = { "-1": "outside the holding", "-2": "a canal must run straight or dia
   "-7": "no room left in the records", "-8": "unknown order", "-9": "that office is not unlocked yet",
   "-10": "that person cannot take the office", "-11": "the holding has ended", "-12": "not enough grain",
   "-13": "the creditors refuse more credit", "-14": "that work is not finished", "-15": "it must be next to a canal",
-  "-16": "the wrong canal tier for that", "-17": "already fitted" };
+  "-16": "the wrong canal tier for that", "-17": "already fitted",
+  "-18": "the mudbrick wall blocks the way" };
+var HOME = ["", "Homestead mudbrick wall", "Homestead door", "Homestead interior (floor)"];
+function kinLabel(r) {
+  var f = r.female;
+  switch (r.kin) {
+    case 0: return "Head of Household (you)";
+    case 1: return f ? "Wife" : "Husband";
+    case 2: return r.age < 2 ? (f ? "Baby daughter" : "Baby son") : (f ? "Daughter" : "Son");
+    case 3: return f ? "Mother" : "Father";
+    case 4: return f ? "Granddaughter" : "Grandson";
+    case 5: return f ? "Sister" : "Brother";
+    case 6: return f ? "Daughter-in-law" : "Son-in-law";
+  }
+  return f ? "Kinswoman" : "Kinsman";
+}
+function greeting(r) {
+  var n = (r.id * 7 + (V ? H(0) : 0)) % 3;
+  if (r.health < 40) return ["is unwell and resting on a reed mat.", "coughs, but smiles at you.", "asks for a little more bread."][n];
+  if (r.kin === 1) return ["smiles and asks how the canals are faring.", "has bread baking in the oven.", "says the children were good today."][n];
+  if (r.kin === 2 && r.age < 6) return ["tugs at your sleeve and laughs.", "shows you a clay figure they made.", "is chasing a goat round the courtyard."][n];
+  if (r.kin === 2 && r.age < 16) return ["is helping with the chores.", "is practising signs for the tablet house.", "asks when they may dig with the gangs."][n];
+  if (r.kin === 3) return ["tells you about the great flood of their youth.", "blesses the harvest.", "reminds you to honour the gods of the river."][n];
+  return ["greets you warmly.", "talks about the barley.", "asks after the water in the canals."][n];
+}
+function personLine(p) { var r = person(p); return nm(r.name) + ", " + kinLabel(r).toLowerCase() + ", age " + r.age + ", " + greeting(r); }
+var peopleAt = {};
+function buildPeople() {
+  peopleAt = {};
+  for (var p = 1; p <= nPeople(); p++) { var b = OFF[4] + (p - 1) * PER_W; if (V[b] === 1 && V[b + 24] > 0) peopleAt[V[b + 24] + "," + V[b + 25]] = p; }
+}
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -61,6 +91,7 @@ function tile(x, y) {
   return { terr: w0 & 7, elev: (w0 >> 3) & 3, canal: (w0 >> 5) & 7, plot: (w0 >> 8) & 1, crop: (w0 >> 9) & 7,
     reclaim: (w0 >> 12) & 1, crew: (w0 >> 13) & 1, lifted: (w0 >> 15) & 1, logged: (w0 >> 16) & 1,
     sown: (w0 >> 18) & 1, compost: (w0 >> 19) & 1, command: (w0 >> 20) & 1,
+    home: (w0 >> 21) & 3, doorOpen: (w0 >> 23) & 1,
     water: w1 & 0xffff, need: w1 >>> 16, sal: w2 & 255, seg: (w2 >> 8) & 255, st: w2 >>> 16,
     yld: w3 & 0xffff, palm: w3 >>> 16 };
 }
@@ -72,12 +103,13 @@ function nSegs() { return (OFF[3] - OFF[2]) / 20; }
 function struct(s) { var b = OFF[3] + (s - 1) * 10, a = V.subarray(b, b + 10);
   return { used: a[0], k: a[1], x: a[2], y: a[3], fp: a[4], done: a[5], cond: a[6], fill: a[7], comp: a[8] }; }
 function nStructs() { return (OFF[4] - OFF[3]) / 10; }
-function person(p) { var b = OFF[4] + (p - 1) * 24, a = V.subarray(b, b + 24);
+var PER_W = 28;
+function person(p) { var b = OFF[4] + (p - 1) * PER_W, a = V.subarray(b, b + PER_W);
   return { id: p, st: a[0], name: a[1], female: a[2], age: a[3], health: a[4], rel: a[5], blood: a[6], house: a[7],
     spouse: a[8], married: a[9], office: a[10], loc: a[11], locRef: a[12], earnedYr: a[13], earned: a[14], spentYr: a[15],
     spent: a[16], heir: a[17], cause: a[18], died: a[19], gen: a[20], literate: a[21], outSpouse: a[22],
-    outHouse: a[23] & 0xffff, head: a[23] >>> 16 }; }
-function nPeople() { return (OFF[5] - OFF[4]) / 24; }
+    outHouse: a[23] & 0xffff, head: a[23] >>> 16, px: a[24], py: a[25], kin: a[26] }; }
+function nPeople() { return (OFF[5] - OFF[4]) / PER_W; }
 function house(h) { var b = OFF[5] + (h - 1) * 4; return { used: V[b], name: V[b + 1], emblem: V[b + 2], founded: V[b + 3] }; }
 function nHouses() { return (OFF[6] - OFF[5]) / 4; }
 function office(o) { var b = OFF[6] + (o - 1) * 10, a = V.subarray(b, b + 10);
@@ -133,8 +165,17 @@ function waterCol(t) {
 }
 function glyph(x, y) {
   var px = H(26), py = H(27);
-  if (x === px && y === py) return ["@", "#ffe15a", "#3b2f00"];
+  if (x === px && y === py) return ["@", "#ffffff", "#7a5a00"];
   var t = tile(x, y), k = x + "," + y, bg = null;
+  var fp = peopleAt[k];
+  if (fp) { var fr = person(fp), fb = t.home === 3 ? "#3a2616" : null;
+    if (fr.kin === 1) return [fr.female ? "w" : "h", "#ff8fa3", fb];
+    if (fr.kin === 2) return ["c", fr.female ? "#ffd23f" : "#5fe8ff", fb];
+    if (fr.kin === 4) return ["c", "#a8f0ff", fb];
+    return ["k", "#ffb070", fb]; }
+  if (t.home === 1) return ["#", "#c9874a", "#4a2c18"];
+  if (t.home === 2) return [t.doorOpen ? "/" : "+", "#ffcf7a", "#4a2c18"];
+  if (t.home === 3) return [".", "#d9a066", "#3a2616"];
   var canalLayer = ui.layer === "canal";
   if (canalLayer && ui.pending[k]) bg = "#3a1840";
   if (t.st) { var s = struct(t.st); return [SGLYPH[s.k] || "#", s.done ? (s.k === 11 ? "#ffb347" : s.k === 12 ? "#b07cff" : s.k <= 2 ? "#6fc3ff" : "#e0c08a") : "#7a6a55", bg]; }
@@ -228,10 +269,16 @@ function drawIso() {
       g.fillStyle = col; g.fill();
       if (ui.isoZoom >= 1.5) { g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = 1; g.stroke(); }
       if (t.crop === 5 && t.plot) { g.fillStyle = "#2f6f2f"; g.fillRect(sx - 1, sy - hh * 2.2, 2, hh * 2); g.beginPath(); g.arc(sx, sy - hh * 2.4, hh * 0.9, 0, 7); g.fill(); }
-      if (t.st) {
+      if (t.home) drawHomeTile(g, t, x, y, sx, sy, hw, hh);
+      else if (t.st) {
         var st = struct(t.st);
         if (st.x === x && st.y === y) drawBlock(g, st, sx, sy, hw, hh);
       }
+      var pp = peopleAt[x + "," + y];
+      if (pp) { var pr = person(pp), pc = pr.kin === 1 ? "#ff8fa3" : pr.kin === 2 ? (pr.female ? "#ffd23f" : "#5fe8ff") : pr.kin === 4 ? "#a8f0ff" : "#ffb070";
+        var sc = pr.age < 12 ? 0.65 : 1;
+        g.fillStyle = pc; g.beginPath(); g.arc(sx, sy - hh * 1.5 * sc, Math.max(2, hh * 0.7 * sc), 0, 7); g.fill();
+        g.fillRect(sx - hh * 0.35 * sc, sy - hh * 1.1 * sc, hh * 0.7 * sc, hh * 1.1 * sc); }
       if (special[x + "," + y]) { g.fillStyle = "#ffd36a"; g.font = Math.max(8, hh * 2) + "px monospace"; g.textAlign = "center"; g.fillText(special[x + "," + y], sx, sy + hh * 0.6); }
       if (x === H(26) && y === H(27)) {
         g.fillStyle = "#ffe15a"; g.beginPath(); g.arc(sx, sy - hh * 1.6, Math.max(3, hh * 0.9), 0, 7); g.fill();
@@ -258,6 +305,25 @@ function drawBlock(g, st, sx, sy, hw, hh) {
     g.fillStyle = "#000"; g.beginPath(); g.arc(bx + hw * 0.65, by + hh * 0.9, Math.max(1.5, hh * 0.45), 0, 7); g.fill();
   }
 }
+function drawHomeTile(g, t, x, y, sx, sy, hw, hh) {
+  var diamond = function (yy) { g.beginPath(); g.moveTo(sx, yy - hh); g.lineTo(sx + hw, yy); g.lineTo(sx, yy + hh); g.lineTo(sx - hw, yy); g.closePath(); };
+  if (t.home === 3 || (t.home === 2 && t.doorOpen)) { diamond(sy); g.fillStyle = "#c08a58"; g.fill(); g.strokeStyle = "rgba(60,30,10,.35)"; g.lineWidth = 1; g.stroke(); }
+  var hgt = t.home === 1 ? hh * 2.2 : t.home === 2 && !t.doorOpen ? hh * 1.8 : 0;
+  if (hgt) {
+    var top = t.home === 1 ? "#b9824f" : "#7a4a22";
+    g.fillStyle = shade(top, 0.75); g.beginPath(); g.moveTo(sx - hw, sy); g.lineTo(sx, sy + hh); g.lineTo(sx, sy + hh - hgt); g.lineTo(sx - hw, sy - hgt); g.fill();
+    g.fillStyle = shade(top, 0.55); g.beginPath(); g.moveTo(sx + hw, sy); g.lineTo(sx, sy + hh); g.lineTo(sx, sy + hh - hgt); g.lineTo(sx + hw, sy - hgt); g.fill();
+    diamond(sy - hgt); g.fillStyle = top; g.fill();
+  }
+  if (t.home === 2 && t.doorOpen) { g.fillStyle = "#7a4a22"; g.fillRect(sx + hw * 0.3, sy - hh * 2, hw * 0.25, hh * 2); }
+  var hs = struct(t.st);
+  if (t.home === 1 && x === hs.x && y === hs.y) { // banner on the corner: black dot on a white banner
+    var bx = sx, by = sy - hgt - hh * 4;
+    g.fillStyle = "#3a2a1a"; g.fillRect(bx - 1, by, 2, hh * 4);
+    g.fillStyle = "#fff"; g.beginPath(); g.moveTo(bx + 1, by); g.lineTo(bx + hw * 1.3, by); g.lineTo(bx + hw * 1.3, by + hh * 2.2); g.lineTo(bx + hw * 0.7, by + hh * 1.7); g.lineTo(bx + 1, by + hh * 2.2); g.fill();
+    g.fillStyle = "#000"; g.beginPath(); g.arc(bx + hw * 0.65, by + hh * 0.9, Math.max(1.5, hh * 0.45), 0, 7); g.fill();
+  }
+}
 function shade(hex, f) { var n = parseInt(hex.slice(1), 16); var r = (n >> 16) * f, gg = ((n >> 8) & 255) * f, b = (n & 255) * f; return "rgb(" + (r | 0) + "," + (gg | 0) + "," + (b | 0) + ")"; }
 function isoTile(ev) {
   var r = $("iso").getBoundingClientRect(), q = isoGeom();
@@ -269,7 +335,10 @@ function isoTile(ev) {
 // ---- descriptions ----------------------------------------------------
 function describe(x, y) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return "outside the holding";
-  var t = tile(x, y), s = "(" + x + "," + y + ") " + TERR[t.terr] + ", band " + t.elev;
+  var t = tile(x, y), s = "(" + x + "," + y + ") " + (t.home ? HOME[t.home] + (t.home === 2 ? (t.doorOpen ? " (open /)" : " (shut +)") : "") : TERR[t.terr] + ", band " + t.elev);
+  if (x === H(26) && y === H(27)) s += "\n@ " + nm(person(H(12)).name) + ", Head of Household";
+  if (peopleAt[x + "," + y]) s += "\n" + personLine(peopleAt[x + "," + y]);
+  if (t.home) { s += "\n1 tile = 100 m\u00b2 (1/36 iku)"; return s; }
   if (t.st) { var st = struct(t.st); s += "\n" + STRUCT[st.k] + (st.done ? ", condition " + st.cond + "%" : " (being built)");
     if (st.k === 12) s += ", fill " + st.fill + (st.comp ? ", composted" : "");
     if (st.k === 11) s += " - press E to check and dispense rations"; }
@@ -316,7 +385,10 @@ function toolOpts() {
 function clickTile(p) {
   if (!p) return;
   var t = ui.tool;
-  if (t === "inspect") { ui.selTile = p; ui.sel = null; var ti = tile(p.x, p.y); if (ti.seg) ui.sel = { seg: ti.seg }; else if (ti.st) ui.sel = { st: ti.st }; refresh(); return; }
+  if (t === "inspect") { ui.selTile = p; ui.sel = null; var ti = tile(p.x, p.y), fp = peopleAt[p.x + "," + p.y];
+    if (fp) { ui.sel = { person: fp }; say(personLine(fp)); }
+    else if (ti.home) ui.sel = { home: ti.home, door: ti.doorOpen };
+    else if (ti.seg) ui.sel = { seg: ti.seg }; else if (ti.st) ui.sel = { st: ti.st }; refresh(); return; }
   if (t === "build") { act("Building planned: " + STRUCT[+$("optKind").value], W.sh_place(+$("optKind").value, p.x, p.y)); return; }
   if (!ui.pick) { ui.pick = p; say("First corner set at (" + p.x + "," + p.y + ")"); refresh(); return; }
   var a = ui.pick; ui.pick = null;
@@ -345,7 +417,9 @@ function dispenserPanel() {
 function drawSelection() {
   var el = $("selection"), s = ui.sel;
   if (!s) { el.innerHTML = '<span class="muted">Click a canal, building or plot with the Inspect tool, or press E beside a station.</span>'; return; }
-  if (s.seg) el.innerHTML = segControls(s.seg);
+  if (s.person) { var pr = person(s.person); el.innerHTML = pr.st === 1 ? "<b>" + esc(nm(pr.name)) + "</b> \u00b7 " + kinLabel(pr) + "<br>Age " + pr.age + " \u00b7 health " + pr.health + "%<br>" + esc(nm(pr.name)) + " " + esc(greeting(pr)) : "No one is here now."; }
+  else if (s.home) el.innerHTML = "<b>" + HOME[s.home] + "</b><br>" + (s.home === 2 ? "Bump it or press E beside it to open; E again closes it when the doorway is clear." : s.home === 1 ? "Mudbrick: the @ cannot pass." : "The family lives here: the wife and children stand inside.");
+  else if (s.seg) el.innerHTML = segControls(s.seg);
   else if (s.disp) el.innerHTML = dispenserPanel();
   else if (s.st) { var st = struct(s.st); el.innerHTML = st.k === 11 ? dispenserPanel() : "<b>" + STRUCT[st.k] + "</b> at (" + st.x + "," + st.y + ")<br>" + (st.done ? "Condition " + st.cond + "%" : "Being built") + (st.k === 12 ? "<br>Fill " + st.fill + " \u00b7 composted " + st.comp + "<br>Walk the @ here and press E to compost it." : ""); }
 }
@@ -554,7 +628,7 @@ function playCues() {
 // ---- frame -----------------------------------------------------------
 function refresh() {
   var t0 = performance.now();
-  sync(); buildSpecial();
+  sync(); buildSpecial(); buildPeople();
   if (ui.view === "term") drawTerm(); else drawIso();
   drawHud(); drawStatus(); drawSelection(); drawDesk(); playCues();
   ui.frameMs = performance.now() - t0;
@@ -562,15 +636,15 @@ function refresh() {
 }
 function drawDiag() {
   var hx = function (v) { return (v >>> 0).toString(16).padStart(8, "0"); };
-  $("diag").textContent = "F9 diagnostics\nseed " + H(45) + "  band " + H(25) + "  year " + H(0) + "  ended " + H(1) +
+  $("diag").textContent = "F9 diagnostics  " + (ui.version || "") + "\nHead of Household " + nm(person(H(12)).name) + "\nseed " + H(45) + "  band " + H(25) + "  year " + H(0) + "  ended " + H(1) +
     "\nstate hash " + hx(W.sh_hash_hi()) + hx(W.sh_hash_lo()) + "\nactions " + H(46) + "  segments " + H(39) + "  works " + H(36) +
     "\nview " + V.length + " ints  frame " + ui.frameMs.toFixed(1) + " ms  cues " + (ui.cueN || 0) +
     "\n@ " + H(26) + "," + H(27) + " facing " + H(28) + "," + H(29) + "  last act " + H(30) + "/" + H(31) +
     "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\nlast error: " + (ui.lastErr || "-");
 }
-var IMSG = ["Nothing here to use.", "Food Dispenser", "Waste composted", "The waste pit is empty.", "Well", "Gate turned", "Building", "Plot", "Canal", "The river."];
+var IMSG = ["Nothing here to use.", "Food Dispenser", "Waste composted", "The waste pit is empty.", "Well", "Gate turned", "Building", "Plot", "Canal", "The river.", "", "", "", "", ""];
 function interact() {
-  var r = W.sh_interact ? 0 : W.interact(); sync();
+  var r = W.interact(); sync();
   var amt = H(31), m = IMSG[r] || "";
   if (r === 1) { ui.sel = { disp: 1 }; m = "Food Dispenser: check and dispense rations."; }
   if (r === 2) m = "Composted " + amt + " units of waste; nearby plots gain fertility.";
@@ -579,14 +653,30 @@ function interact() {
   if (r === 6) m = "Building in " + amt + "% condition.";
   if (r === 7) m = "Plot, salinity " + amt + ".";
   if (r === 8) m = "Canal, silt " + amt + "%.";
+  if (r === 10) { m = personLine(amt); ui.sel = { person: amt }; }
+  if (r === 11) m = "You open the homestead door ( / ).";
+  if (r === 12) m = "You close the homestead door ( + ).";
+  if (r === 13) m = "Inside the homestead: " + amt + " of the household at home.";
+  if (r === 14) m = "Someone is standing in the doorway; the door stays open.";
   say(m); refresh();
 }
-function move(dx, dy) { var r = W.move_player(dx, dy); ui.follow = true; if (r < 0 && r !== -1) say(ERR[r] || "blocked", true); refresh(); }
+function move(dx, dy) {
+  var r = W.move_player(dx, dy); ui.follow = true; sync();
+  if (r === 1) say("You push the homestead door open ( / ).");
+  else if (r === 2) { buildPeople(); say(personLine(H(31))); ui.sel = { person: H(31) }; }
+  else if (r < 0 && r !== -1) say(ERR[r] || "blocked", true);
+  refresh();
+}
 
 function newGame() {
   stopAuto(); ui.shownY15 = false; ui.shownEnd = false; ui.sel = null; ui.pick = null; ui.follow = true;
-  W.sh_new((+$("seed").value | 0) >>> 0, +$("band").value); W.sh_cue_clear();
-  refresh(); say("A new holding on the river bank. The @ stands by the homestead.");
+  W.sh_founder_clear();
+  var fname = ($("founder").value || "").trim(), bytes = new TextEncoder().encode(fname), n = 0;
+  while (n < fname.length && new TextEncoder().encode(fname.slice(0, n + 1)).length <= 24) n++;
+  new TextEncoder().encode(fname.slice(0, n)).forEach(function (b) { W.sh_founder_char(b); });
+  W.sh_new((+$("seed").value | 0) >>> 0, +$("band").value); W.sh_founder_clear(); W.sh_cue_clear();
+  NAMES[64] = text(3, 64);
+  refresh(); say("A new holding on the river bank. " + nm(person(H(12)).name) + " stands on the doorstep of the family homestead.");
 }
 
 // ---- input -----------------------------------------------------------
@@ -594,7 +684,7 @@ var KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight
   k: [0, -1], j: [0, 1], h: [-1, 0], l: [1, 0], y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1] };
 function onKey(e) {
   var tag = (e.target.tagName || "").toLowerCase();
-  if (tag === "input" && e.target.type !== "range" || tag === "select") { if (e.key === "Escape") e.target.blur(); return; }
+  if (tag === "input" && e.target.type !== "range" || tag === "select") { if (e.key === "Escape") e.target.blur(); if (e.key === "Enter" && (e.target.id === "founder" || e.target.id === "seed")) { newGame(); e.target.blur(); } return; }
   if (e.key === "F9") { ui.diag = !ui.diag; $("diag").style.display = ui.diag ? "block" : "none"; refresh(); e.preventDefault(); return; }
   if (e.key === "Escape") { if ($("repOv").classList.contains("open")) { closeReport(); if (ui.auto && ui.autoPaused) startAuto(); } else if (ui.desk) closeDesk(); else ui.pick = null; e.preventDefault(); return; }
   if (e.key === "Tab" || e.key === "o" || e.key === "O") { ui.desk ? closeDesk() : openDesk(); e.preventDefault(); return; }
@@ -669,7 +759,7 @@ async function boot() {
   W = res.instance.exports; MEM = W.memory;
   for (var i = 0; i <= 13; i++) OFF[i] = W.sh_off(i);
   for (var k = 1; k <= 33; k++) NAMES[k] = text(3, k);
-  fetch("version.txt").then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { $("stamp").textContent = t.trim(); }).catch(function () { });
+  fetch("version.txt", { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { var v = t.trim(); $("stamp").textContent = v.split(" ")[0] || v; $("stamp").title = v; ui.version = v; }).catch(function () { });
   wire(); toolOpts(); newGame();
 }
 boot().catch(function (e) { document.body.insertAdjacentHTML("afterbegin", '<p class="err" style="padding:10px">The game could not start: ' + esc(e.message) + "</p>"); });

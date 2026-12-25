@@ -5,6 +5,12 @@ with Interfaces; use Interfaces;
 
 package Smallholding.Wasm_Api is
 
+   --  The founder name: clear, then append its bytes one at a time (UTF-8
+   --  bytes or ASCII, at most 24); sh_new then starts with that name.
+   function Founder_Clear return Integer
+     with Export, Convention => C, External_Name => "sh_founder_clear";
+   function Founder_Char (C : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_founder_char";
    function New_Game (Seed : Unsigned_32; Band : Integer) return Integer
      with Export, Convention => C, External_Name => "sh_new";
    function Year return Integer

@@ -47,7 +47,9 @@ package body Smallholding.Report is
 
    procedure Put_Name (N : Name_Ref) is
    begin
-      if N in Names.Name_Index then
+      if N = Names.Custom and then G.Founder_Len > 0 then
+         Put (G.Founder (1 .. G.Founder_Len));
+      elsif N in Names.Name_Index then
          Put (Names.All_Names (Names.First (N) .. Names.Last (N)));
       else
          Put ("?");

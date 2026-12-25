@@ -9,11 +9,13 @@ A turn-based family smallholding on the southern Mesopotamian alluvium, played i
 - **Map:** the Roguelike Terminal View is the default; **V** switches to the isometric view. **M** switches between the holding map and the canal works map.
 - **The `@`:** walk with WASD, the arrow keys, hjkl (yubn diagonals) or the on-screen D-pad. **E** or **Space** uses what is underfoot or ahead: the Food Dispenser `F`, a Waste Disposal pit `X`, a Head-Gate `H`, a well `O`.
 - **Clay-Tablet Desk:** **O** or **Tab** opens all six offices in one place (Head of Household, Canal Overseer, Gang Foreman, Granary Steward, Scribe, City Steward); **1–6** picks one, **7** or **L** opens the Family Ledger, **Esc** closes it.
+- **The homestead:** a walk-in 5 × 5 mudbrick house. Walls `#` block the `@`; bump the door `+` (or press E beside it) to open it `/`, E again closes it. Inside, the wife `w` and the children `c` (gold daughters, cyan sons; other kin `k`) live on the floor `.`. Bump them, face them and press E, or click them with Inspect to see their name, relationship and age.
+- **New game:** type a **Founder** name (for example Toivo) beside Seed and Band and press Enter or New holding. Blank keeps the Sumerian founder.
 - **Tools:** plan canals, build, reclaim and plant from the side panel by clicking the map.
 - **Year:** **Shift+Y** ends the year and shows the annual report. **Shift+A** lets the Auto steward play: it stops for the year-15 report and ends with the final report (year 150 at most).
 - **Sound** is off until you press **Shift+S**. **F9** shows diagnostics.
 
-Glyphs: `~` river, `=` primary canal, `-` and `|` smaller canals, `_` drain, `H` Head-Gate, `R` regulator, `G` gate, `O` well, `L` shaduf, `F` Food Dispenser, `X` Waste Disposal, `#` homestead (other buildings by letter), `"` grain, `%` sesame, `T` date palm, `,` marsh, `:` salt flat, `.` steppe, `^` levee.
+Glyphs: `~` river, `=` primary canal, `-` and `|` smaller canals, `_` drain, `H` Head-Gate, `R` regulator, `G` gate, `O` well, `L` shaduf, `F` Food Dispenser, `X` Waste Disposal, `#` homestead wall, `+`/`/` its door, `w` wife, `c` child, `k` other kin (other buildings by letter), `"` grain, `%` sesame, `T` date palm, `,` marsh, `:` salt flat, `.` steppe, `^` levee.
 
 Areas use Sumerian measures: 1 tile = 100 m², 36 tiles = 1 iku, 18 iku = 1 bur.
 

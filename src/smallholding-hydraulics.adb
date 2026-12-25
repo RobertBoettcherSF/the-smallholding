@@ -254,7 +254,7 @@ package body Smallholding.Hydraulics is
       end if;
       G.Structs (Id) := (Used => True, Kind => K, X => X, Y => Y,
                          Done => False, Condition => 100, Fill => 0,
-                         Composted => 0);
+                         Composted => 0, Door_Open => False);
       for DX in 0 .. F - 1 loop
          for DY in 0 .. F - 1 loop
             declare

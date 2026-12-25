@@ -29,4 +29,11 @@ package Smallholding.Family is
    procedure Spend (P : Person_Id; V : Amount);
    procedure Earn (P : Person_Id; V : Amount);
 
+   --  Stands the household members who live at the homestead on its
+   --  floor (the tile inside the door stays free), the rest beside it.
+   procedure Place_At_Home;
+   --  Kinship to the Head of Household: 0 the head, 1 spouse, 2 child,
+   --  3 parent, 4 grandchild, 5 sibling, 6 child's spouse, 7 other kin.
+   function Kin_Code (P : Person_Id) return Natural;
+
 end Smallholding.Family;

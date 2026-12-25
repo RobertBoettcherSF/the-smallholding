@@ -15,6 +15,7 @@ with Smallholding.Hydraulics;
 with Smallholding.Events;
 with Smallholding.Report;
 with Smallholding.Wasm_Api;
+with Smallholding.Names;
 
 procedure Smoke is
    use Smallholding;
@@ -121,8 +122,9 @@ procedure Smoke is
       --  Partial protection.
       Check (Events.Protect (100, 100) = 25, "protection never cancels an event");
       --  Avatar, Food Dispenser and Waste Disposal.
-      Check (Sim.Move_Player (-1, -1) = 0, "@ moves");
-      Check (G.Player_X = 6 and then G.Player_Y = 37, "@ on the dispenser");
+      Sim.New_Game (1, Moderate);
+      Check (G.Player_X = 8 and then G.Player_Y = 36, "@ starts on the doorstep");
+      Check (Sim.Move_Player (0, -1) = 0 and then G.Player_Y = 35, "@ moves onto the dispenser");
       Check (Sim.Interact = 1, "interact opens the Food Dispenser");
       for S of G.Structs loop
          if S.Used and then S.Kind = Waste_Disposal then
@@ -132,8 +134,102 @@ procedure Smoke is
          end if;
       end loop;
       Check (Sim.Interact = 2 and then G.Last_Amount = 55, "@ composts the waste pit");
+      --  The walk-in homestead: walls, door, floor, family inside.
+      G.Player_X := 8;
+      G.Player_Y := 36;
+      Check (Home_Part_At (7, 36) = Door and then Home_Part_At (3, 34) = Wall
+             and then Home_Part_At (5, 36) = Floor
+             and then Home_Part_At (8, 36) = Not_Home, "homestead hull, door and floor");
+      Check (Sim.Move_Player (-1, 0) = 1 and then G.Player_X = 8
+             and then G.Structs (G.Map (7, 36).Struct).Door_Open,
+             "bumping the shut door opens it");
+      Check (Sim.Move_Player (-1, 0) = 0 and then G.Player_X = 7, "@ steps into the doorway");
+      Check (Sim.Interact = 14, "the door will not close on the @");
+      Check (Sim.Move_Player (-1, 0) = 0 and then G.Player_X = 6, "@ walks inside");
+      Check (Home_Part_At (G.Player_X, G.Player_Y) = Floor, "@ stands on the homestead floor");
+      Check (Sim.Move_Player (1, -1) = E_Wall and then G.Player_X = 6, "a wall blocks the @");
+      Check (Sim.Move_Player (0, 4) = E_Bounds, "one step at a time");
+      declare
+         Wife : constant Person_Ref := G.People (G.Head).Spouse;
+         Kids_Inside : Natural := 0;
+      begin
+         Check (Wife /= 0 and then Home_Part_At (G.People (Wife).Pos_X, G.People (Wife).Pos_Y) = Floor,
+                "the wife lives inside");
+         for P in Person_Id loop
+            if G.People (P).St = Living and then Family.Kin_Code (P) = 2
+              and then Home_Part_At (G.People (P).Pos_X, G.People (P).Pos_Y) = Floor
+            then
+               Kids_Inside := Kids_Inside + 1;
+            end if;
+         end loop;
+         Check (Kids_Inside = 3, "the three children live inside");
+         Check (Sim.Move_Player (-1, 0) = 2 and then G.Player_X = 6,
+                "bumping a family member greets and does not move");
+         Check (Sim.Interact = 10 and then G.Last_Amount = Wife
+                and then Family.Kin_Code (Wife) = 1, "E greets the wife ahead");
+      end;
+      Check (Sim.Move_Player (1, 0) = 0 and then Sim.Move_Player (1, 0) = 0
+             and then G.Player_X = 8, "@ walks back out");
+      G.Face_X := -1;
+      G.Face_Y := 0;
+      Check (Sim.Interact = 12 and then not G.Structs (G.Map (7, 36).Struct).Door_Open,
+             "E beside the open door closes it");
+      Check (Sim.Move_Player (-1, 0) = 1 and then Sim.Interact = 12
+             and then Sim.Interact = 11, "the door opens and closes again with E");
       G.Player_X := 3;
+      G.Player_Y := 30;
       Check (Sim.Move_Player (-1, 0) = E_River, "the river blocks @");
+      --  Founder name.
+      Sim.New_Game (5, Moderate, "Toivo");
+      Check (G.People (G.Head).Name = Smallholding.Names.Custom
+             and then G.Founder (1 .. G.Founder_Len) = "Toivo", "founder named Toivo");
+      Smallholding.Report.Build_Full;
+      declare
+         Txt : constant String := Smallholding.Report.Buf (1 .. Smallholding.Report.Len);
+         Found, Found_House : Boolean := False;
+      begin
+         for I in Txt'First .. Txt'Last - 4 loop
+            if Txt (I .. I + 4) = "Toivo" then
+               Found := True;
+            end if;
+         end loop;
+         for I in Txt'First .. Txt'Last - 13 loop
+            if Txt (I .. I + 13) = "House of Toivo" then
+               Found_House := True;
+            end if;
+         end loop;
+         Check (Found and then Found_House, "Toivo heads the report and the Family Ledger");
+      end;
+      declare
+         H1, H2, H3 : Unsigned_64;
+      begin
+         H1 := State.Hash;
+         Sim.New_Game (5, Moderate, "Toivo");
+         H2 := State.Hash;
+         Sim.New_Game (5, Moderate);
+         H3 := State.Hash;
+         Check (H1 = H2 and then H1 /= H3, "same founder name, same hash; default differs");
+         Check (G.People (G.Head).Name = Smallholding.Names.Ur_Bau, "blank founder keeps Ur-Bau");
+      end;
+      --  Family placement keeps up with births, marriages and deaths.
+      Auto.Run (5, 77, Moderate, 40);
+      declare
+         Ok : Boolean := True;
+      begin
+         for P in Person_Id loop
+            if G.People (P).St = Living and then G.People (P).Pos_X /= 0 then
+               if Person_At (G.People (P).Pos_X, G.People (P).Pos_Y) /= P
+                 or else Home_Part_At (G.People (P).Pos_X, G.People (P).Pos_Y) in Wall | Door
+                 or else G.Map (G.People (P).Pos_X, G.People (P).Pos_Y).Terr = River
+               then
+                  Ok := False;
+               end if;
+            elsif G.People (P).St /= Living and then G.People (P).Pos_X /= 0 then
+               Ok := False;
+            end if;
+         end loop;
+         Check (Ok, "after 40 years everyone at home stands on a free tile");
+      end;
       --  Wage gate: no grain, no gangs paid.
       Sim.New_Game (2, Moderate);
       for K in Good loop
@@ -224,6 +320,25 @@ procedure Smoke is
          Put_Line ("S " & Hex (Seed) & " " & Img (Wasm_Api.Text (2, 0))
                    & " " & Img (Wasm_Api.Cue_Count));
       end loop;
+      --  A custom founder, walking in through the homestead door.
+      R := Wasm_Api.Founder_Clear;
+      for C of String'("Toivo") loop
+         R := Wasm_Api.Founder_Char (Character'Pos (C));
+      end loop;
+      R := Wasm_Api.New_Game (42, 1);
+      R := Wasm_Api.Founder_Clear;
+      for Step in 1 .. 3 loop
+         R := Wasm_Api.Move_Player (-1, 0);
+      end loop;
+      R := Wasm_Api.Move_Player (-1, 0);
+      R := Wasm_Api.Interact;
+      Line (16#70110#);
+      for Y in 1 .. 20 loop
+         R := Wasm_Api.Auto_Year (16#70110#);
+      end loop;
+      Line (16#70110#);
+      R := Wasm_Api.Sync;
+      Put_Line ("T " & Img (Wasm_Api.Text (2, 0)) & " " & Img (Wasm_Api.Text (3, 64)));
    end Hash_Lines;
 
    procedure Auto_Smoke is

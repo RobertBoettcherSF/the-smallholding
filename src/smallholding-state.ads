@@ -29,11 +29,20 @@ package Smallholding.State is
                G.Stores (Millet_Grain)));
    function Footprint (K : Structure_Kind) return Positive is
      (case K is
-         when Homestead | Council_Hall => 3,
+         when Homestead => 5,
+         when Council_Hall => 3,
          when Granary | Brewery | Sheepfold | Tablet_House | Foremans_Yard
             | Canal_Gatehouse => 2,
          when others => 1);
    function Count_Built (K : Structure_Kind) return Natural;
+   --  Which part of a finished homestead a tile is (Not_Home elsewhere).
+   function Home_Part_At (X, Y : Integer) return Home_Part;
+   --  The finished homestead (0 if none) and its door tile.
+   function Home_Struct return Struct_Ref;
+   function Door_X (S : Struct_Id) return Integer is (G.Structs (S).X + 4);
+   function Door_Y (S : Struct_Id) return Integer is (G.Structs (S).Y + 2);
+   --  The household member standing on a tile (0 if none).
+   function Person_At (X, Y : Integer) return Person_Ref;
    function Filled (O : Real_Office) return Boolean is
      (G.Offices (O).Holder /= Vacant);
 
