@@ -15,10 +15,15 @@ var TERR = ["River", "Levee", "Alluvium", "Marsh", "Salt flat", "Steppe"];
 var TIER = ["none", "Primary canal", "Secondary canal", "Tertiary canal", "Field canal", "Drain"];
 var CROP = ["fallow", "Barley", "Emmer", "Millet", "Sesame", "Date palm"];
 var STRUCT = ["", "Brick-lined well", "Shaduf", "Homestead", "Granary", "Brewery", "Sheepfold",
-  "Tablet House", "Foreman's Yard", "Canal Gatehouse", "Council Hall", "Food Dispenser", "Waste Disposal"];
-var SGLYPH = ["", "O", "L", "#", "g", "b", "s", "t", "y", "c", "C", "F", "X"];
+  "Tablet House", "Foreman's Yard", "Canal Gatehouse", "Council Hall", "Food Dispenser", "Waste Disposal", "Equipment Room", "Barn"];
+var SGLYPH = ["", "O", "L", "#", "g", "b", "s", "t", "y", "c", "C", "F", "X", "#", "#"];
 var GOOD = ["Barley (L)", "Emmer (L)", "Millet (L)", "Sesame seed (L)", "Sesame oil (L)", "Wool", "Beer (L)",
-  "Dates (L)", "Garden produce (L)", "Silver"];
+  "Dates (L)", "Garden produce (L)", "Silver", "Milk (L)", "Eggs"];
+var GEAR = ["Hands free", "Bronze Spade", "Milk Pail", "Sickle"];
+var RANK = ["\u265b", "\u25c6", "\u2665", "\u2022"];
+var RANKT = ["Head of Household", "Officeholder", "Spouse of the Head", "Heir, child or kin"];
+function rankBadge(k) { return '<span class="rank r' + k + '" title="' + RANKT[k] + '">' + RANK[k] + "</span>"; }
+function stamp(k) { return '<span class="stamp">' + coat(11) + rankBadge(k) + "</span>"; }
 var OFFICE = ["", "Head of Household", "Canal Overseer (gugallu)", "Gang Foreman (ugula)",
   "Granary Steward", "Scribe (dub-sar)", "City Steward"];
 var WORK = ["Dig canal", "Build", "Fit Head-Gate", "Fit gated distributor", "Fit regulator",
@@ -51,7 +56,7 @@ function quarterOf(x, y) { return (y >= HALF ? 2 : 0) + (x >= HALF ? 1 : 0); }
 function zoneOf(q) { return V[OFF[14] + q * 10]; }
 function qstat(q, k) { return V[OFF[14] + q * 10 + 1 + k]; }
 function quarterLabel(q) { return QN[q] + " \u00b7 " + ZONE[zoneOf(q)]; }
-var HOME = ["", "Homestead mudbrick wall", "Homestead door", "Homestead interior (floor)"];
+var HOME = ["", "Mudbrick wall", "Door", "Homestead interior (floor)", "Equipment Room (floor)", "Barn interior (floor)", "Tool rack"];
 function kinLabel(r) {
   var f = r.female;
   switch (r.kin) {
@@ -102,7 +107,7 @@ function tile(x, y) {
   return { terr: w0 & 7, elev: (w0 >> 3) & 3, canal: (w0 >> 5) & 7, plot: (w0 >> 8) & 1, crop: (w0 >> 9) & 7,
     reclaim: (w0 >> 12) & 1, crew: (w0 >> 13) & 1, lifted: (w0 >> 15) & 1, logged: (w0 >> 16) & 1,
     sown: (w0 >> 18) & 1, compost: (w0 >> 19) & 1, command: (w0 >> 20) & 1,
-    home: (w0 >> 21) & 3, doorOpen: (w0 >> 23) & 1,
+    home: (w0 >> 21) & 7, doorOpen: (w0 >> 24) & 1, animal: (w0 >> 25) & 3, track: (w0 >> 27) & 1,
     water: w1 & 0xffff, need: w1 >>> 16, sal: w2 & 255, seg: (w2 >> 8) & 255, st: w2 >>> 16,
     yld: w3 & 0xffff, palm: w3 >>> 16 };
 }
@@ -114,12 +119,12 @@ function nSegs() { return (OFF[3] - OFF[2]) / 20; }
 function struct(s) { var b = OFF[3] + (s - 1) * 10, a = V.subarray(b, b + 10);
   return { used: a[0], k: a[1], x: a[2], y: a[3], fp: a[4], done: a[5], cond: a[6], fill: a[7], comp: a[8] }; }
 function nStructs() { return (OFF[4] - OFF[3]) / 10; }
-var PER_W = 28;
+var PER_W = 30, CHRON_W = 6;
 function person(p) { var b = OFF[4] + (p - 1) * PER_W, a = V.subarray(b, b + PER_W);
   return { id: p, st: a[0], name: a[1], female: a[2], age: a[3], health: a[4], rel: a[5], blood: a[6], house: a[7],
     spouse: a[8], married: a[9], office: a[10], loc: a[11], locRef: a[12], earnedYr: a[13], earned: a[14], spentYr: a[15],
     spent: a[16], heir: a[17], cause: a[18], died: a[19], gen: a[20], literate: a[21], outSpouse: a[22],
-    outHouse: a[23] & 0xffff, head: a[23] >>> 16, px: a[24], py: a[25], kin: a[26] }; }
+    outHouse: a[23] & 0xffff, head: a[23] >>> 16, px: a[24], py: a[25], kin: a[26], rank: a[28] }; }
 function nPeople() { return (OFF[5] - OFF[4]) / PER_W; }
 function house(h) { var b = OFF[5] + (h - 1) * 4; return { used: V[b], name: V[b + 1], emblem: V[b + 2], founded: V[b + 3] }; }
 function nHouses() { return (OFF[6] - OFF[5]) / 4; }
@@ -179,7 +184,7 @@ function glyph(x, y) {
   if (x === px && y === py) return ["@", "#ffffff", "#7a5a00"];
   var t = tile(x, y), k = x + "," + y, bg = null;
   var fp = peopleAt[k];
-  if (fp) { var fr = person(fp), fb = t.home === 3 ? "#3a2616" : null;
+  if (fp) { var fr = person(fp), fb = t.home >= 3 ? "#3a2616" : null;
     if (fr.kin === 1) return [fr.female ? "w" : "h", "#ff8fa3", fb];
     if (fr.kin === 2) return ["c", fr.female ? "#ffd23f" : "#5fe8ff", fb];
     if (fr.kin === 4) return ["c", "#a8f0ff", fb];
@@ -187,9 +192,15 @@ function glyph(x, y) {
   if (t.home === 1) return ["#", "#c9874a", "#4a2c18"];
   if (t.home === 2) return [t.doorOpen ? "/" : "+", "#ffcf7a", "#4a2c18"];
   if (t.home === 3) return [".", "#d9a066", "#3a2616"];
+  if (t.animal === 1) return ["g", "#f6ead0", "#3a3018"];
+  if (t.animal === 2) return ["d", "#f2c94c", "#3a3018"];
+  if (t.home === 4) return [".", "#a9a9a0", "#2a2824"];
+  if (t.home === 5) return [",", "#d8b85a", "#3a3018"];
+  if (t.home === 6) return ["&", "#e0a050", "#2a2824"];
   var canalLayer = ui.layer === "canal";
   if (canalLayer && ui.pending[k]) bg = "#3a1840";
   if (t.st) { var s = struct(t.st); return [SGLYPH[s.k] || "#", s.done ? (s.k === 11 ? "#ffb347" : s.k === 12 ? "#b07cff" : s.k <= 2 ? "#6fc3ff" : "#e0c08a") : "#7a6a55", bg]; }
+  if (t.track) return [":", "#c79a62", "#2e2418"];
   if (special[k]) return [special[k], special[k] === "H" ? "#ff6a5a" : special[k] === "R" ? "#ff9e3d" : "#ffd36a", bg];
   if (t.canal) {
     var sg = seg(t.seg), ch;
@@ -295,7 +306,11 @@ function drawIso() {
       g.fillStyle = col; g.fill();
       if (ui.isoZoom >= 1.5) { g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = 1; g.stroke(); }
       if (t.crop === 5 && t.plot) { g.fillStyle = "#2f6f2f"; g.fillRect(sx - 1, sy - hh * 2.2, 2, hh * 2); g.beginPath(); g.arc(sx, sy - hh * 2.4, hh * 0.9, 0, 7); g.fill(); }
+      if (t.track && !t.home) { g.beginPath(); g.moveTo(sx, sy - hh); g.lineTo(sx + hw, sy); g.lineTo(sx, sy + hh); g.lineTo(sx - hw, sy); g.closePath(); g.fillStyle = "#a47c4c"; g.fill(); }
       if (t.home) drawHomeTile(g, t, x, y, sx, sy, hw, hh);
+      if (t.animal) { g.fillStyle = t.animal === 1 ? "#f6ead0" : "#f2c94c";
+        if (t.animal === 1) { g.fillRect(sx - hh * 0.9, sy - hh * 1.4, hh * 1.8, hh * 0.9); g.fillRect(sx + hh * 0.7, sy - hh * 1.9, hh * 0.6, hh * 0.7); g.fillStyle = "#5a4a3a"; g.fillRect(sx - hh * 0.7, sy - hh * 0.6, 1.5, hh * 0.6); g.fillRect(sx + hh * 0.6, sy - hh * 0.6, 1.5, hh * 0.6); }
+        else { for (var bi = 0; bi < 3; bi++) { g.beginPath(); g.arc(sx - hh * 0.8 + bi * hh * 0.8, sy - hh * 0.6 - (bi % 2) * hh * 0.4, Math.max(1.5, hh * 0.35), 0, 7); g.fill(); } } }
       else if (t.st) {
         var st = struct(t.st);
         if (st.x === x && st.y === y) drawBlock(g, st, sx, sy, hw, hh);
@@ -351,7 +366,7 @@ function drawBlock(g, st, sx, sy, hw, hh) {
 }
 function drawHomeTile(g, t, x, y, sx, sy, hw, hh) {
   var diamond = function (yy) { g.beginPath(); g.moveTo(sx, yy - hh); g.lineTo(sx + hw, yy); g.lineTo(sx, yy + hh); g.lineTo(sx - hw, yy); g.closePath(); };
-  if (t.home === 3 || (t.home === 2 && t.doorOpen)) { diamond(sy); g.fillStyle = "#c08a58"; g.fill(); g.strokeStyle = "rgba(60,30,10,.35)"; g.lineWidth = 1; g.stroke(); }
+  if (t.home >= 3 || (t.home === 2 && t.doorOpen)) { diamond(sy); g.fillStyle = t.home === 4 || t.home === 6 ? "#8a857a" : t.home === 5 ? "#c9a94a" : "#c08a58"; g.fill(); g.strokeStyle = "rgba(60,30,10,.35)"; g.lineWidth = 1; g.stroke(); }
   var hgt = t.home === 1 ? hh * 2.2 : t.home === 2 && !t.doorOpen ? hh * 1.8 : 0;
   if (hgt) {
     var top = t.home === 1 ? "#b9824f" : "#7a4a22";
@@ -359,6 +374,7 @@ function drawHomeTile(g, t, x, y, sx, sy, hw, hh) {
     g.fillStyle = shade(top, 0.55); g.beginPath(); g.moveTo(sx + hw, sy); g.lineTo(sx, sy + hh); g.lineTo(sx, sy + hh - hgt); g.lineTo(sx + hw, sy - hgt); g.fill();
     diamond(sy - hgt); g.fillStyle = top; g.fill();
   }
+  if (t.home === 6) { g.fillStyle = "#6a4a2a"; g.fillRect(sx - hw * 0.5, sy - hh * 2.2, hw, hh * 1.8); g.fillStyle = "#e0a050"; for (var ti = 0; ti < 3; ti++) g.fillRect(sx - hw * 0.4 + ti * hw * 0.35, sy - hh * 2.6, 2, hh * 2); }
   if (t.home === 2 && t.doorOpen) { g.fillStyle = "#7a4a22"; g.fillRect(sx + hw * 0.3, sy - hh * 2, hw * 0.25, hh * 2); }
   var hs = struct(t.st);
   if (t.home === 1 && x === hs.x && y === hs.y) { // banner on the corner: black dot on a white banner
@@ -381,7 +397,12 @@ function describe(x, y) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return "outside the holding";
   var t = tile(x, y), s = "(" + x + "," + y + ") " + (t.home ? HOME[t.home] + (t.home === 2 ? (t.doorOpen ? " (open /)" : " (shut +)") : "") : TERR[t.terr] + ", band " + t.elev);
   s += "\nQuarter: " + quarterLabel(quarterOf(x, y));
-  if (x === H(26) && y === H(27)) s += "\n@ " + nm(person(H(12)).name) + ", Head of Household";
+  if (x === H(26) && y === H(27)) s += "\n@ " + nm(person(H(12)).name) + ", Head of Household \u00b7 " + GEAR[H(50)];
+  if (t.animal === 1) s += "\nMilk goats: " + H(48) + " in the Barn \u00b7 milk last year " + num(rep(OFF[13] - 3)) + " L \u00b7 bump or E to tend";
+  if (t.animal === 2) s += "\nLaying ducks and hens: " + H(49) + " in the Barn \u00b7 eggs last year " + num(rep(OFF[13] - 2)) + " \u00b7 bump or E to tend";
+  if (t.home === 6) s += "\nBump or E to take the next gear (carrying: " + GEAR[H(50)] + ")";
+  if (t.home === 5) s += "\nBarn: " + H(48) + " milk goats, " + H(49) + " laying birds" + (H(51) ? ", tended this year (+" + H(51) + "%)" : "");
+  if (t.track) s += "\nPacked-earth track to the fields";
   if (peopleAt[x + "," + y]) s += "\n" + personLine(peopleAt[x + "," + y]);
   if (t.home) { s += "\n1 tile = 100 m\u00b2 (1/36 iku)"; return s; }
   if (t.st) { var st = struct(t.st); s += "\n" + STRUCT[st.k] + (st.done ? ", condition " + st.cond + "%" : " (being built)");
@@ -405,6 +426,8 @@ function drawHud() {
     "Grain <b>" + num(H(43)) + " L</b>",
     "Debt <b>" + num(H(7)) + " L</b> <span class=muted>(limit " + num(H(20)) + ", " + H(21) + "%)</span>",
     "Household <b>" + H(38) + "</b>",
+    '<span title="Barn: ' + H(48) + " milk goats, " + H(49) + ' laying birds">Milk <b>' + num(store(10)) + " L</b> \u00b7 Eggs <b>" + num(store(11)) + "</b></span>",
+    "Gear <b>" + GEAR[H(50)] + "</b>",
     '<span title="' + area(H(18)) + '">Irrigated <b>' + H(18) + "</b> tiles (" + (H(18) / 36).toFixed(1) + " iku)</span>",
     '<span title="' + area(H(19)) + '">Planted <b>' + H(19) + "</b></span>",
     "Gangs <b>" + H(5) + "/" + H(4) + "</b>",
@@ -457,13 +480,14 @@ function dispenserPanel() {
   return "<b>Food Dispenser</b><br>Ration for crews: <b>" + H(3) + " L/month</b> (ideal 40)" +
     '<div class="row"><input type="range" min="20" max="60" value="' + H(3) + '" data-range="ration"> </div>' +
     "Household need " + num(H(22)) + " L a year \u00b7 grain " + num(H(43)) + " L<br>" +
+    "Milk " + num(store(10)) + " L \u00b7 eggs " + num(store(11)) + " \u00b7 worth " + num(H(52)) + " L of grain to the household<br>" +
     (done ? "Rations already dispensed this year." : btn("Dispense rations (5 L each)", "dispense"));
 }
 function drawSelection() {
   var el = $("selection"), s = ui.sel;
   if (!s) { el.innerHTML = ui.selTile ? esc(describe(ui.selTile.x, ui.selTile.y)).replace(/\n/g, "<br>") : '<span class="muted">Click a canal, building or plot with the Inspect tool, or press E beside a station.</span>'; return; }
   if (s.person) { var pr = person(s.person); el.innerHTML = pr.st === 1 ? "<b>" + esc(nm(pr.name)) + "</b> \u00b7 " + kinLabel(pr) + "<br>Age " + pr.age + " \u00b7 health " + pr.health + "%<br>" + esc(nm(pr.name)) + " " + esc(greeting(pr)) : "No one is here now."; }
-  else if (s.home) el.innerHTML = "<b>" + HOME[s.home] + "</b><br>" + (s.home === 2 ? "Bump it or press E beside it to open; E again closes it when the doorway is clear." : s.home === 1 ? "Mudbrick: the @ cannot pass." : "The family lives here: the wife and children stand inside.");
+  else if (s.home) el.innerHTML = "<b>" + HOME[s.home] + "</b><br>" + (s.home === 2 ? "Bump it or press E beside it to open; E again closes it when the doorway is clear." : s.home === 1 ? "Mudbrick: the @ cannot pass." : s.home === 3 ? "The family lives here: the wife and children stand inside." : s.home === 4 ? "Tools and gear; the tool rack stands in the corner. Carrying: " + GEAR[H(50)] : s.home === 5 ? "Barn: " + H(48) + " milk goats and " + H(49) + " laying ducks and hens. Bump or press E beside them to tend them." : "Tool rack: bump it or press E to take the next gear. Carrying: " + GEAR[H(50)]);
   else if (s.seg) el.innerHTML = segControls(s.seg);
   else if (s.disp) el.innerHTML = dispenserPanel();
   else if (s.st) { var st = struct(s.st); el.innerHTML = (st.k === 11 ? dispenserPanel() : "<b>" + STRUCT[st.k] + "</b> at (" + st.x + "," + st.y + ")<br>" + (st.done ? "Condition " + st.cond + "%" : "Being built") + (st.k === 12 ? "<br>Fill " + st.fill + " \u00b7 composted " + st.comp + "<br>Walk the @ here and press E to compost it." : "")); }
@@ -513,13 +537,20 @@ function holderLine(o) {
   var f = office(o);
   if (!f.unlocked) return '<p class="muted">Locked. This office unlocks as the holding grows.</p>';
   var who = f.holder === 0 ? "vacant" : f.holder === 1 ? pname(f.who) + " (family)" : nm(f.hiredName) + " (hired)";
-  var h = "<p>Holder: <b>" + esc(who) + "</b>" + (f.holder ? " \u00b7 skill " + f.skill + " \u00b7 loyalty " + f.loyalty + " \u00b7 planning " + f.plan + " \u00b7 " + f.years + " years" : "") + " \u00b7 buildings " + f.built + "</p>";
+  var rk = f.holder === 1 && f.who ? person(f.who).rank : f.holder ? 1 : -1;
+  var h = "<p>Holder: " + (rk >= 0 ? rankBadge(rk) + " " : "") + "<b>" + esc(who) + "</b>" + (f.holder ? " \u00b7 skill " + f.skill + " \u00b7 loyalty " + f.loyalty + " \u00b7 planning " + f.plan + " \u00b7 " + f.years + " years" : "") + " \u00b7 buildings " + f.built + "</p>";
   if (o > 1) {
     var opts = '<option value="0">Hire an outsider</option>';
     for (var p = 1; p <= nPeople(); p++) { var r = person(p); if (r.st === 1 && r.loc === 0 && r.age >= 14 && !r.head) opts += '<option value="' + p + '">' + esc(nm(r.name)) + ", " + r.age + (r.office ? " (" + OFFICE[r.office] + ")" : "") + "</option>"; }
     h += '<div class="row"><select id="appointSel">' + opts + "</select>" + btn("Appoint", "appoint:" + o) + btn("Dismiss", "dismiss:" + o, !f.holder) + '<span class="muted">hired holders cost ' + H(34) + " L a year plus oil and wool</span></div>";
   }
   return h;
+}
+function barnPanel() {
+  var L = OFF[13];
+  return "<h4>Barn \u00b7 milk and eggs</h4><p>" + H(48) + " milk goats \u00b7 " + H(49) + " laying ducks and hens" + (H(51) ? " \u00b7 tended this year (+" + H(51) + "%)" : "") +
+    "<br>Last year: milk <b>" + num(rep(L - 3)) + " L</b>, eggs <b>" + num(rep(L - 2)) + "</b>, eaten in place of <b>" + num(rep(L - 1)) + " L</b> of grain" +
+    "<br>In store: milk " + num(store(10)) + " L, eggs " + num(store(11)) + " (worth " + num(H(52)) + " L of grain)</p>";
 }
 function zoningPanel() {
   var h = '<h4>4-Quarter Zoning</h4><p class="muted" style="margin:2px 0 6px">Four 42 \u00d7 42 quarters. New buildings, canals and reclaimed plots must suit the zone: Residential takes the house and every building; Irrigation canals, plots, wells, shaduf and the Canal Gatehouse; Pasture sheepfolds and wells; Reclamation canals, plots and wells; Reserve nothing new. Primary canals and drains may cross any quarter.</p><div class="qgrid">';
@@ -541,6 +572,7 @@ function drawDesk() {
   if (m === 1) {
     h += '<div class="row">' + coat(44) + "<div>House of <b>" + esc(nm(house(1).name)) + "</b><br><span class=muted>Coat of arms: a black dot on a white banner</span></div></div>";
     h += "<h4>Ration for crews</h4><div class=row><input type=range min=20 max=60 value=" + H(3) + ' data-range="ration"><b>' + H(3) + " L/month</b> <span class=muted>(20 lower limit, 60 upper, 40 ideal; efficiency " + H(47) + "%)</span></div>";
+    h += barnPanel();
     h += "<p>Household food need " + num(H(22)) + " L a year \u00b7 family labour " + H(15) + " points \u00b7 living at home " + H(38) + "</p>";
     h += "<p>" + btn("Open the Family Ledger", "mod:7") + " " + btn("Retire as a city-state hub", "retire", !H(2)) + "</p>";
     h += zoningPanel();
@@ -562,6 +594,7 @@ function drawDesk() {
     h += "</table>";
   }
   if (m === 4) {
+    h += barnPanel();
     h += "<h4>Stores</h4><table>" + GOOD.map(function (g, i) { return "<tr><td>" + g + "</td><td>" + num(store(i)) + "</td></tr>"; }).join("") + "</table>";
     h += "<h4>Credit</h4><p>Debt " + num(H(7)) + " L \u00b7 limit " + num(H(20)) + " L \u00b7 interest " + H(21) + "% a year</p><div class=row><input id=credIn size=6 value=500> L " + btn("Borrow", "borrow") + btn("Repay", "repay") + "</div>";
     h += "<h4>Food Dispenser and waste pits</h4>" + dispenserPanel() + "<p>Waste produced: " + H(37) + " units a year.</p><table><tr><th>Pit</th><th>Fill</th><th>Composted</th></tr>";
@@ -570,10 +603,7 @@ function drawDesk() {
   }
   if (m === 5) {
     h += "<p>" + btn("Performance reports", "summ") + " " + btn("Download the full report", "download") + "</p><h4>Last annual report</h4><pre class=rep>" + esc(text(0)) + "</pre>";
-    h += "<h4>Chronicle</h4><table>";
-    var n = H(42);
-    for (var c = n; c >= Math.max(1, n - 60); c--) { var b = OFF[10] + (c - 1) * 4; h += "<tr><td>" + V[b] + "</td><td>" + esc(chron(V[b + 1], V[b + 2], V[b + 3])) + "</td></tr>"; }
-    h += "</table>";
+    h += "<h4>Chronicle</h4>" + ledgerTable(60);
   }
   if (m === 6) {
     var filled = 0; for (var q = 1; q <= 6; q++) if (office(q).holder) filled++;
@@ -592,12 +622,18 @@ function drawDesk() {
     for (var p = 1; p <= nPeople(); p++) { var r = person(p); if (!r.st) continue;
       var where = r.st === 3 ? "ancestor, died " + r.died + " of " + CAUSE[r.cause] : r.st === 2 ? "married out" + (r.outHouse ? " to the House of " + nm(house(r.outHouse).name) : "") : r.locRef ? "at the " + STRUCT[r.loc === 1 ? (struct(r.locRef).k || 3) : 3] : "Homestead";
       var spouse = r.st === 2 ? nm(r.outSpouse) : r.spouse ? pname(r.spouse) : "-";
-      h += "<tr" + (r.head ? ' class="sel"' : "") + "><td>" + esc(nm(r.name)) + (r.female ? " (F)" : " (M)") + (r.head ? " \u2605" : "") + "</td><td>" + (r.st === 3 ? "\u2020" + r.age : r.age) + "</td><td>" + REL[r.rel] + ", gen " + r.gen + "</td><td>" + esc(spouse) + (r.married ? " (" + r.married + ")" : "") + "</td><td>" + esc(where) + "</td><td>" + (r.office ? OFFICE[r.office] : "-") + "</td><td>" + num(r.earnedYr) + " / " + num(r.earned) + "</td><td>" + num(r.spentYr) + " / " + num(r.spent) + "</td><td>" + (r.heir || "") + "</td></tr>"; }
-    h += "</table><h4>Houses</h4><p>" ;
+      h += "<tr" + (r.head ? ' class="sel"' : "") + "><td>" + (r.st === 1 ? rankBadge(r.rank) + " " : "") + esc(nm(r.name)) + (r.female ? " (F)" : " (M)") + "</td><td>" + (r.st === 3 ? "\u2020" + r.age : r.age) + "</td><td>" + REL[r.rel] + ", gen " + r.gen + "</td><td>" + esc(spouse) + (r.married ? " (" + r.married + ")" : "") + "</td><td>" + esc(where) + "</td><td>" + (r.office ? OFFICE[r.office] : "-") + "</td><td>" + num(r.earnedYr) + " / " + num(r.earned) + "</td><td>" + num(r.spentYr) + " / " + num(r.spent) + "</td><td>" + (r.heir || "") + "</td></tr>"; }
+    h += "</table><h4>Ledger entries</h4>" + ledgerTable(80) + "<h4>Houses</h4><p>" ;
     for (var hh = 1; hh <= nHouses(); hh++) { var ho = house(hh); if (ho.used) h += esc(nm(ho.name)) + " (" + ho.founded + ")" + (hh === 1 ? " \u2014 ours" : "") + " \u00b7 "; }
     h += "</p>";
   }
   $("deskMod").innerHTML = h;
+}
+function ledgerTable(max) {
+  var h = '<table class="ledger"><tr><th></th><th>Year</th><th>Entry</th></tr>', n = H(42);
+  for (var c = n; c >= Math.max(1, n - max); c--) { var b = OFF[10] + (c - 1) * CHRON_W;
+    h += "<tr><td>" + stamp(V[b + 5]) + "</td><td>" + V[b] + "</td><td>" + esc(chron(V[b + 1], V[b + 2], V[b + 3])) + "</td></tr>"; }
+  return h + "</table>";
 }
 function chron(k, a, b) {
   switch (k) {
@@ -612,6 +648,8 @@ function chron(k, a, b) {
     case 8: return "Office unlocked: " + OFFICE[a];
     case 9: return "End of the run: " + END[a];
     case 10: return (a ? pname(a) : "A hired holder") + " left the office of " + OFFICE[b];
+    case 11: return "The House of " + nm(house(1).name) + " is founded by " + pname(a) + " on the river bank";
+    case 12: return "Barn ledger: " + num(a) + " L of milk and " + num(b) + " eggs this year";
   }
   return "?";
 }
@@ -700,7 +738,7 @@ function drawDiag() {
     "\nstate hash " + hx(W.sh_hash_hi()) + hx(W.sh_hash_lo()) + "\nactions " + H(46) + "  segments " + H(39) + "  works " + H(36) +
     "\nview " + V.length + " ints  frame " + ui.frameMs.toFixed(1) + " ms  cues " + (ui.cueN || 0) +
     "\n@ " + H(26) + "," + H(27) + " facing " + H(28) + "," + H(29) + "  last act " + H(30) + "/" + H(31) +
-    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\n" + text(5).trim() + "\nlast error: " + (ui.lastErr || "-");
+    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\nbarn goats " + H(48) + " poultry " + H(49) + "  milk " + store(10) + " L eggs " + store(11) + "  milk/eggs last year " + rep(OFF[13] - 3) + "/" + rep(OFF[13] - 2) + "  grain saved " + rep(OFF[13] - 1) + "  gear " + GEAR[H(50)] + "\n" + text(5).trim() + "\nlast error: " + (ui.lastErr || "-");
 }
 var IMSG = ["Nothing here to use.", "Food Dispenser", "Waste composted", "The waste pit is empty.", "Well", "Gate turned", "Building", "Plot", "Canal", "The river.", "", "", "", "", ""];
 function interact() {
@@ -714,15 +752,24 @@ function interact() {
   if (r === 7) m = "Plot, salinity " + amt + ".";
   if (r === 8) m = "Canal, silt " + amt + "%.";
   if (r === 10) { m = personLine(amt); ui.sel = { person: amt }; }
-  if (r === 11) m = "You open the homestead door ( / ).";
-  if (r === 12) m = "You close the homestead door ( + ).";
+  if (r === 1) m += " Milk " + num(store(10)) + " L, eggs " + num(store(11)) + " in store (worth " + num(H(52)) + " L of grain to the household).";
+  if (r === 11) m = "You open the door ( / ).";
+  if (r === 12) m = "You close the door ( + ).";
+  if (r === 15) m = rackMsg();
+  if (r === 16 || r === 17) m = tendMsg(r);
+  if (r === 18) m = "Inside the Barn: " + H(48) + " milk goats and " + H(49) + " laying birds.";
+  if (r === 19) m = "Equipment Room. Carrying: " + GEAR[H(50)] + ".";
   if (r === 13) m = "Inside the homestead: " + amt + " of the household at home.";
   if (r === 14) m = "Someone is standing in the doorway; the door stays open.";
   say(m); refresh();
 }
+function rackMsg() { var g = H(50); return g ? "You take the " + GEAR[g] + " from the tool rack." : "Hands free: you stow the gear on the tool rack."; }
+function tendMsg(r) { return r === 16 ? "You tend the milk goats (" + H(48) + "): milk " + num(store(10)) + " L in store; this year's milk +" + H(51) + "%." : "You check the ducks and hens (" + H(49) + "): " + num(store(11)) + " eggs in store; this year's eggs +" + H(51) + "%."; }
 function move(dx, dy) {
   var r = W.move_player(dx, dy); ui.follow = true; sync();
-  if (r === 1) say("You push the homestead door open ( / ).");
+  if (r === 1) say("You push the door open ( / ).");
+  else if (r === 3) say(rackMsg());
+  else if (r === 4) say(tendMsg(H(30)));
   else if (r === 2) { buildPeople(); say(personLine(H(31))); ui.sel = { person: H(31) }; }
   else if (r < 0 && r !== -1) say(ERR[r] || "blocked", true);
   refresh();
@@ -736,7 +783,7 @@ function newGame() {
   new TextEncoder().encode(fname.slice(0, n)).forEach(function (b) { W.sh_founder_char(b); });
   W.sh_new((+$("seed").value | 0) >>> 0, +$("band").value); W.sh_founder_clear(); W.sh_cue_clear();
   NAMES[64] = text(3, 64);
-  refresh(); say("A new holding on the river bank. " + nm(person(H(12)).name) + " stands on the doorstep of the family homestead.");
+  refresh(); say("A new holding on the river bank. " + nm(person(H(12)).name) + " stands on the track at the door of the family compound: homestead, Equipment Room and Barn.");
 }
 
 // ---- input -----------------------------------------------------------

@@ -19,11 +19,12 @@ package body Smallholding.Wasm_Api is
    Tile_W    : constant := 4;
    Seg_W     : constant := 20;
    Str_W     : constant := 10;
-   Per_W     : constant := 28;
+   Per_W     : constant := 30;
    House_W   : constant := 4;
    Off_W     : constant := 10;
    Work_W    : constant := 10;
-   Chron_W   : constant := 4;
+   Chron_W   : constant := 6;
+   N_Goods   : constant := Good'Pos (Good'Last) + 1;
    N_Lines   : constant := Line'Pos (Line'Last) + 1;
 
    O_Hdr    : constant := 0;
@@ -35,7 +36,7 @@ package body Smallholding.Wasm_Api is
    O_Offs   : constant := O_Houses + Max_Houses * House_W;
    O_Report : constant := O_Offs + 6 * Off_W;
    O_Stores : constant := O_Report + N_Lines;
-   O_Works  : constant := O_Stores + 10;
+   O_Works  : constant := O_Stores + N_Goods;
    O_Chron  : constant := O_Works + Max_Works * Work_W;
    O_Score  : constant := O_Chron + Max_Chron * Chron_W;
    Quart_W  : constant := 10;
@@ -198,6 +199,12 @@ package body Smallholding.Wasm_Api is
       View (45) := Integer (G.Seed mod 2 ** 31);
       View (46) := G.Action_Count;
       View (47) := Economy.Efficiency (G.Ration);
+      View (48) := G.Goats;
+      View (49) := G.Poultry;
+      View (50) := Gear_Kind'Pos (G.Gear);
+      View (51) := G.Tend_Bonus;
+      View (52) := Economy.Dairy_Food;
+      View (53) := N_Goods;
       --  Tiles: w0 flags, w1 water | need << 16, w2 salinity | seg << 8 |
       --  struct << 16, w3 yield | palm age << 16.
       for X in Coord loop
@@ -215,8 +222,9 @@ package body Smallholding.Wasm_Api is
                  + 524288 * B (M.Compost_Bonus)
                  + 1048576 * B (M.Command /= 0)
                  + 2097152 * Home_Part'Pos (Home_Part_At (X, Y))
-                 + 8388608 * B (M.Struct /= 0
-                                and then G.Structs (M.Struct).Door_Open);
+                 + 16777216 * B (M.Door_Open)
+                 + 33554432 * Animal_At (X, Y)
+                 + 134217728 * B (M.Track);
                View (I + 1) := Integer'Min (M.Water, 32767)
                  + 65536 * Crops.Need (M.Crop_Now);
                View (I + 2) := M.Salinity + 256 * M.Seg + 65536 * M.Struct;
@@ -266,6 +274,7 @@ package body Smallholding.Wasm_Api is
             View (I + 6) := R.Condition;
             View (I + 7) := R.Fill;
             View (I + 8) := R.Composted;
+            View (I + 9) := (if R.Used then Footprint_H (R.Kind) else 0);
          end;
       end loop;
       for P in Person_Id loop
@@ -304,6 +313,7 @@ package body Smallholding.Wasm_Api is
                   View (I + 26) := Family.Kin_Code (P);
                   View (I + 27) := R.Father + 1024 * R.Mother;
                end if;
+               View (I + 28) := (if R.St = Living then Family.Rank_Code (P) else 3);
             end if;
          end;
       end loop;
@@ -359,6 +369,8 @@ package body Smallholding.Wasm_Api is
          View (I + 1) := Chron_Kind'Pos (G.Chron (C).Kind);
          View (I + 2) := G.Chron (C).A;
          View (I + 3) := G.Chron (C).B;
+         View (I + 4) := G.Chron (C).Who;
+         View (I + 5) := Rank_Kind'Pos (G.Chron (C).Rank);
       end loop;
       for K in Sim.Score_Item loop
          View (O_Score + Sim.Score_Item'Pos (K)) := Sim.Score (K);
@@ -405,6 +417,7 @@ package body Smallholding.Wasm_Api is
             Report.Clear;
             Report.Put_Label (Natural'Max (0, Arg));
          when 5 => Report.Build_Quarters;
+         when 6 => Report.Build_Entry (Integer'Max (1, Arg));
          when others =>
             Report.Clear;
       end case;

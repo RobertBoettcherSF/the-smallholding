@@ -25,7 +25,13 @@ await t.boot();
 if (process.env.DUMP) { console.log(els.term.innerHTML.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").split("\n").slice(0, 40).map(l => l.slice(0, 84)).join("\n")); console.log(els.status.textContent); console.log(els.hud.innerHTML.replace(/<[^>]+>/g, "")); }
 if (!/Quarter: NW \u00b7 Residential/.test(els.status.textContent)) throw new Error("Underfoot does not name the quarter: " + els.status.textContent);
 if (!/NW \u00b7 Residential/.test(els.zlbl.innerHTML)) throw new Error("no quarter label on the terminal view");
-t.move(-1, 0); t.move(-1, 0); t.move(-1, 0);
+const strip = (s) => s.replace(/<[^>]+>/g, "");
+if (!/Milk <b>/.test(els.hud.innerHTML) || !/Eggs <b>/.test(els.hud.innerHTML)) throw new Error("HUD shows no milk and eggs");
+t.move(0, -1); t.move(0, -1); t.move(0, -1);
+if (!/Equipment Room \(floor\)/.test(els.status.textContent)) throw new Error("the @ did not get into the Equipment Room: " + els.status.textContent);
+t.move(0, -1); t.move(1, -1);
+if (!/Bronze Spade/.test(els.hud.innerHTML)) throw new Error("the tool rack gave no gear: " + strip(els.hud.innerHTML));
+t.move(-1, 0); t.move(-1, 0); t.move(-1, 0); t.move(-1, 0);
 if (!/Homestead interior/.test(els.status.textContent)) throw new Error("the @ did not get inside the homestead: " + els.status.textContent);
 t.move(-1, 0);
 const greet = els.selection.innerHTML;
@@ -33,9 +39,15 @@ if (!/Wife/.test(greet)) throw new Error("bumping the wife did not greet her: " 
 t.openDesk(7);
 if (!/Toivo/.test(els.deskMod.innerHTML)) throw new Error("the Family Ledger does not show Toivo");
 if (!/Toivo/.test(els.status.textContent)) throw new Error("Underfoot does not name Toivo");
-const term = els.term.innerHTML.replace(/<[^>]+>/g, "");
-if (!/[wc]/.test(term) || !/#/.test(term)) throw new Error("family or walls missing in the terminal view");
-t.move(1, 0); t.move(1, 0); t.move(1, 0); t.interact();
+const term = strip(els.term.innerHTML);
+if (!/[wc]/.test(term) || !/#/.test(term) || !/g/.test(term) || !/d/.test(term) || !/&amp;|&/.test(term)) throw new Error("family, walls, animals or tool rack missing in the terminal view");
+if (!/Ledger entries/.test(els.deskMod.innerHTML) || !/\u265b/.test(els.deskMod.innerHTML) || !/<svg/.test(els.deskMod.innerHTML)) throw new Error("ledger entries lack coat of arms and rank");
+t.move(1, 0); t.move(1, 0); t.move(1, 0); t.move(1, 0); t.move(1, 0); t.move(1, 0); t.move(1, 0);
+if (!/Barn interior/.test(els.status.textContent)) throw new Error("the @ did not get into the Barn: " + els.status.textContent);
+t.move(1, -1);
+if (t.H(51) !== 10 && t.H(51) !== 20) throw new Error("tending the goats did nothing");
+t.openDesk(4); if (!/Barn \u00b7 milk and eggs/.test(els.deskMod.innerHTML)) throw new Error("Granary Steward shows no barn");
+t.interact();
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
 t.openDesk(1);
 if (!/4-Quarter Zoning/.test(els.deskMod.innerHTML) || !/SW \u00b7 Irrigation/.test(els.deskMod.innerHTML)) throw new Error("the desk has no zoning grid");
@@ -49,4 +61,4 @@ t.toggleView(); t.refresh(); t.toggleLayer(); t.refresh(); t.toggleView();
 t.endYear();
 for (let y = 0; y < 30 && !t.H(1); y++) { t.W().sh_auto_year(0x5EED ^ 3); t.refresh(); }
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
-console.log("page ok: founder Toivo, quarters labelled and rezoned from the desk, walked in through the door, greeted the wife; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");
+console.log("page ok: founder Toivo, quarters labelled and rezoned from the desk; walked the compound (Equipment Room, tool rack, homestead, wife, Barn, goats); ledger stamped with coat of arms and rank; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");

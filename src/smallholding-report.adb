@@ -142,6 +142,9 @@ package body Smallholding.Report is
          when L_Debt_End => Put ("Debt at year's end (L)");
          when L_Family_Living => Put ("Family living at home");
          when L_Workers => Put ("Hired workers and foremen");
+         when L_Milk => Put ("Milk from the Barn goats (L)");
+         when L_Eggs => Put ("Eggs from the Barn poultry");
+         when L_Dairy_Food => Put ("Milk and eggs eaten (L of grain saved)");
       end case;
    end Put_Label;
 
@@ -251,8 +254,57 @@ package body Smallholding.Report is
          when Ch_Unlock => Put ("office unlocked");
          when Ch_End => Put ("end of run");
          when Ch_Left_Office => Put ("left office");
+         when Ch_Founding => Put ("founding of the House");
+         when Ch_Barn => Put ("barn ledger: milk (L), eggs");
       end case;
    end Put_Chron;
+
+   --  UTF-8 symbols, put byte by byte (the sources stay ASCII and no
+   --  String is returned: the wasm build has no secondary stack).
+   procedure Put3 (A, B, C : Natural) is
+      S : constant String (1 .. 3) :=
+        [Character'Val (A), Character'Val (B), Character'Val (C)];
+   begin
+      Put (S);
+   end Put3;
+
+   procedure Put_Coat is
+   begin
+      Put ("[");
+      Put3 (16#E2#, 16#97#, 16#8F#);   --  black dot on the white banner
+      Put ("]");
+   end Put_Coat;
+
+   procedure Put_Rank (R : Rank_Kind) is
+   begin
+      case R is
+         when Rank_Head => Put3 (16#E2#, 16#99#, 16#9B#);     --  black queen
+         when Rank_Officer => Put3 (16#E2#, 16#97#, 16#86#);  --  black diamond
+         when Rank_Spouse => Put3 (16#E2#, 16#99#, 16#A5#);   --  heart
+         when Rank_Kin => Put3 (16#E2#, 16#80#, 16#A2#);      --  bullet
+      end case;
+   end Put_Rank;
+
+   procedure Put_Ledger_Entry (C : Positive) is
+      E : Chron_Entry renames G.Chron (C);
+   begin
+      Put_Coat;
+      Put (" ");
+      Put_Rank (E.Rank);
+      Put (" Year ");
+      Put_Int (E.Year);
+      Put (": ");
+      Put_Chron (E.Kind);
+      if E.Who /= 0 then
+         Put (", ");
+         Put_Name (G.People (E.Who).Name);
+      end if;
+      Put (" (");
+      Put_Int (E.A);
+      Put (" ");
+      Put_Int (E.B);
+      Put (")");
+   end Put_Ledger_Entry;
 
    procedure Put_Zone (Z : Zone_Kind) is
    begin
@@ -299,10 +351,26 @@ package body Smallholding.Report is
       end loop;
    end Put_Quarters;
 
+   procedure Build_Entry (C : Positive) is
+   begin
+      Clear;
+      if C <= G.Chron_Count then
+         Put_Ledger_Entry (C);
+      end if;
+   end Build_Entry;
+
    procedure Build_Quarters is
    begin
       Clear;
       Put_Quarters;
+      Put ("Barn");
+      NL;
+      Kv ("Milk goats", G.Goats);
+      Kv ("Laying ducks and hens", G.Poultry);
+      Kv ("Milk in store", G.Stores (Milk), "L");
+      Kv ("Eggs in store", G.Stores (Eggs));
+      Kv ("Milk last year", G.Report (L_Milk), "L");
+      Kv ("Eggs last year", G.Report (L_Eggs));
    end Build_Quarters;
 
    procedure Build_Full is
@@ -426,14 +494,8 @@ package body Smallholding.Report is
       Put ("Chronicle (last entries)");
       NL;
       for C in Integer'Max (1, G.Chron_Count - 120) .. G.Chron_Count loop
-         Put ("  Year ");
-         Put_Int (G.Chron (C).Year);
-         Put (": ");
-         Put_Chron (G.Chron (C).Kind);
-         Put (" ");
-         Put_Int (G.Chron (C).A);
-         Put (" ");
-         Put_Int (G.Chron (C).B);
+         Put ("  ");
+         Put_Ledger_Entry (C);
          NL;
       end loop;
    end Build_Full;

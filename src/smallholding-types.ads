@@ -61,12 +61,13 @@ package Smallholding.Types is
    type Structure_Kind is
      (No_Structure, Well, Shaduf, Homestead, Granary, Brewery, Sheepfold,
       Tablet_House, Foremans_Yard, Canal_Gatehouse, Council_Hall,
-      Food_Dispenser, Waste_Disposal);
+      Food_Dispenser, Waste_Disposal, Equipment_Room, Barn);
    type River_Class is (Drought, Low, Normal, High, Destructive);
    type Band is (Soft, Moderate, Harsh);
    type Good is
      (Barley_Grain, Emmer_Grain, Millet_Grain, Sesame_Seed, Sesame_Oil,
-      Wool, Beer, Dates, Garden_Produce, Silver);
+      Wool, Beer, Dates, Garden_Produce, Silver, Milk, Eggs);
+   --  Milk in litres, eggs counted; both feed the household (section 9).
    type Person_Status is (Unused, Living, Married_Out, Dead);
    type Death_Cause is
      (No_Cause, Old_Age, Illness, Earthworks_Injury, Childbirth, Hunger);
@@ -92,7 +93,13 @@ package Smallholding.Types is
       Cue_Birth, Cue_Death, Cue_Build, Cue_Step, Cue_Dispense, Cue_Compost);
    type Chron_Kind is
      (Ch_Birth, Ch_Marriage_In, Ch_Marriage_Out, Ch_Death, Ch_Succession,
-      Ch_Office, Ch_Event, Ch_Hub, Ch_Unlock, Ch_End, Ch_Left_Office);
+      Ch_Office, Ch_Event, Ch_Hub, Ch_Unlock, Ch_End, Ch_Left_Office,
+      Ch_Founding, Ch_Barn);
+   --  Rank on the Family Ledger: Head of Household, officeholder, the
+   --  Head's spouse, or heir / child / kin.
+   type Rank_Kind is (Rank_Head, Rank_Officer, Rank_Spouse, Rank_Kin);
+   --  Gear on the Equipment Room tool rack.
+   type Gear_Kind is (Hands_Free, Bronze_Spade, Milk_Pail, Sickle);
 
    --  Annual report lines (section 12); every event loss has its own line.
    type Line is
@@ -109,7 +116,8 @@ package Smallholding.Types is
       L_Waste_Added, L_Waste_Cleared, L_Waste_Overflow, L_Births,
       L_Marriages, L_Deaths, L_Offices_Unlocked, L_Offices_Empty,
       L_Irrigated_Tiles, L_Planted_Tiles, L_Avg_Salinity, L_Grain_End,
-      L_Beer_End, L_Debt_End, L_Family_Living, L_Workers);
+      L_Beer_End, L_Debt_End, L_Family_Living, L_Workers,
+      L_Milk, L_Eggs, L_Dairy_Food);
    type Report_Array is array (Line) of Integer;
 
    --  Action error codes (negative results of the public API).
@@ -168,6 +176,8 @@ package Smallholding.Types is
       Compost_Bonus : Boolean := False;
       Crew          : Boolean := False;
       Yield         : Natural range 0 .. Max_Amount := 0;
+      Door_Open     : Boolean := False;   --  a compound door (+ shut, / open)
+      Track         : Boolean := False;   --  packed-earth track
    end record;
    type Tile_Grid is array (Coord, Coord) of Tile;   --  (X, Y)
 
@@ -205,12 +215,14 @@ package Smallholding.Types is
       Condition : Percent := 100;
       Fill      : Percent := 0;      --  waste pit fill level
       Composted : Natural := 0;      --  years of compost spread nearby
-      Door_Open : Boolean := False;  --  homestead door (+ shut, / open)
    end record;
 
-   --  The walk-in homestead: a 5 x 5 mudbrick hull, one door on the east
-   --  wall, a 3 x 3 floor inside.
-   type Home_Part is (Not_Home, Wall, Door, Floor);
+   --  The walk-in Wohnstallhaus compound: the 5 x 5 homestead (3 x 3
+   --  floor), the Equipment Room (3 x 3 floor with the tool rack) sharing
+   --  its east wall, and the Barn (5 x 3 floor) sharing the Equipment
+   --  Room's east wall. Doors are + shut or / open.
+   type Home_Part is
+     (Not_Home, Wall, Door, Floor, Equip_Floor, Barn_Floor, Rack);
    type Struct_Array is array (Struct_Id) of Structure;
 
    type Person is record
@@ -278,6 +290,8 @@ package Smallholding.Types is
       Year : Integer := 0;
       Kind : Chron_Kind := Ch_Event;
       A, B : Integer := 0;
+      Who  : Integer := 0;            --  the person the entry is about
+      Rank : Rank_Kind := Rank_Kin;   --  their rank when it was written
    end record;
    type Chron_Array is array (1 .. Max_Chron) of Chron_Entry;
    type Cue_Array is array (1 .. Max_Cues) of Cue;
@@ -365,6 +379,10 @@ package Smallholding.Types is
       Dispensed_Year : Integer := 0;
       Founder      : String (1 .. 24) := [others => ' '];   --  custom founder name
       Founder_Len  : Natural := 0;                           --  0 = the Sumerian default
+      Goats        : Natural := 0;           --  milk goats in the Barn
+      Poultry      : Natural := 0;           --  laying ducks and hens in the Barn
+      Gear         : Gear_Kind := Hands_Free; --  what the @ carries
+      Tend_Bonus   : Natural := 0;           --  barn tended this year (per cent)
       Zones        : Zone_Array := Default_Zones;            --  zone of each quarter
    end record;
 

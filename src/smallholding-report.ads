@@ -13,7 +13,13 @@ package Smallholding.Report is
    procedure Build_Annual;
    procedure Build_Summaries;
    procedure Build_Full;
-   procedure Build_Quarters;   --  one line per quarter: zone and stats
+   procedure Build_Quarters;
+   --  One Family Ledger entry: house coat of arms, rank symbol, year,
+   --  kind, the person and the two values.
+   procedure Put_Ledger_Entry (C : Positive);
+   procedure Put_Rank (R : Rank_Kind);
+   procedure Put_Coat;
+   procedure Build_Entry (C : Positive);   --  the entry alone in the buffer   --  one line per quarter: zone and stats
    procedure Put_Zone (Z : Zone_Kind);
 
    --  Append to the buffer (no secondary stack: nothing returns a String).

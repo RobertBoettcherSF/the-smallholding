@@ -30,15 +30,27 @@ package Smallholding.State is
    function Footprint (K : Structure_Kind) return Positive is
      (case K is
          when Homestead => 5,
+         when Equipment_Room => 4,
+         when Barn => 6,
          when Council_Hall => 3,
          when Granary | Brewery | Sheepfold | Tablet_House | Foremans_Yard
             | Canal_Gatehouse => 2,
          when others => 1);
+   --  Footprints are Footprint (width) x Footprint_H (depth) tiles.
+   function Footprint_H (K : Structure_Kind) return Positive is
+     (if K in Equipment_Room | Barn then 5 else Footprint (K));
    function Count_Built (K : Structure_Kind) return Natural;
    --  Which part of a finished homestead a tile is (Not_Home elsewhere).
    function Home_Part_At (X, Y : Integer) return Home_Part;
    --  The finished homestead (0 if none) and its door tile.
    function Home_Struct return Struct_Ref;
+   function Built_Struct (K : Structure_Kind) return Struct_Ref;
+   --  Animals standing in the Barn: 0 none, 1 milk goat, 2 poultry. Up to
+   --  four goats stand on the north row and four poultry groups (one per
+   --  three birds) on the south row; the middle row stays a walkway.
+   function Animal_At (X, Y : Integer) return Natural;
+   --  Rank on the Family Ledger (head, officeholder, spouse, kin).
+   function Rank_Of (P : Person_Ref) return Rank_Kind;
    function Door_X (S : Struct_Id) return Integer is (G.Structs (S).X + 4);
    function Door_Y (S : Struct_Id) return Integer is (G.Structs (S).Y + 2);
    --  The household member standing on a tile (0 if none).

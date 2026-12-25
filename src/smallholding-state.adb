@@ -46,6 +46,10 @@ package body Smallholding.State is
       G.Seed_Kept := 0;
       G.Founder_Len := 0;
       G.Zones := Default_Zones;
+      G.Goats := 0;
+      G.Poultry := 0;
+      G.Gear := Hands_Free;
+      G.Tend_Bonus := 0;
       for I in G.Founder'Range loop
          G.Founder (I) := ' ';
       end loop;
@@ -138,7 +142,22 @@ package body Smallholding.State is
    begin
       if G.Chron_Count < Max_Chron then
          G.Chron_Count := G.Chron_Count + 1;
-         G.Chron (G.Chron_Count) := (Year => G.Year, Kind => K, A => A, B => B);
+         declare
+            Who : Integer :=
+              (case K is
+                  when Ch_Birth | Ch_Marriage_In | Ch_Marriage_Out | Ch_Death
+                     | Ch_Succession | Ch_Left_Office | Ch_Founding => A,
+                  when Ch_Office => B,
+                  when others => G.Head);
+         begin
+            if Who not in Person_Id or else G.People (Who).St = Unused then
+               Who := 0;
+            end if;
+            G.Chron (G.Chron_Count) :=
+              (Year => G.Year, Kind => K, A => A, B => B, Who => Who,
+               Rank => (if Who = 0 and then K in Ch_Office | Ch_Left_Office
+                        then Rank_Officer else Rank_Of (Who)));
+         end;
       end if;
    end Chronicle;
 
@@ -179,6 +198,18 @@ package body Smallholding.State is
       return 0;
    end Home_Struct;
 
+   function Built_Struct (K : Structure_Kind) return Struct_Ref is
+   begin
+      for S in Struct_Id loop
+         if G.Structs (S).Used and then G.Structs (S).Done
+           and then G.Structs (S).Kind = K
+         then
+            return S;
+         end if;
+      end loop;
+      return 0;
+   end Built_Struct;
+
    function Home_Part_At (X, Y : Integer) return Home_Part is
       S  : Struct_Ref;
       DX, DY : Integer;
@@ -188,20 +219,73 @@ package body Smallholding.State is
       end if;
       S := G.Map (X, Y).Struct;
       if S = 0 or else not G.Structs (S).Done
-        or else G.Structs (S).Kind /= Homestead
+        or else G.Structs (S).Kind not in Homestead | Equipment_Room | Barn
       then
          return Not_Home;
       end if;
       DX := X - G.Structs (S).X;
       DY := Y - G.Structs (S).Y;
-      if DX in 1 .. 3 and then DY in 1 .. 3 then
-         return Floor;
-      elsif DX = 4 and then DY = 2 then
-         return Door;
-      else
-         return Wall;
-      end if;
+      case G.Structs (S).Kind is
+         when Homestead =>
+            if DX in 1 .. 3 and then DY in 1 .. 3 then
+               return Floor;
+            elsif DX = 4 and then DY = 2 then
+               return Door;      --  into the Equipment Room
+            else
+               return Wall;
+            end if;
+         when Equipment_Room =>
+            --  The west wall is the homestead's east wall.
+            if DX = 2 and then DY = 1 then
+               return Rack;
+            elsif DX in 0 .. 2 and then DY in 1 .. 3 then
+               return Equip_Floor;
+            elsif (DX = 3 and then DY = 2) or else (DX = 1 and then DY = 4) then
+               return Door;      --  into the Barn, and out onto the track
+            else
+               return Wall;
+            end if;
+         when others =>
+            --  The Barn: its west wall is the Equipment Room's east wall.
+            if DX in 0 .. 4 and then DY in 1 .. 3 then
+               return Barn_Floor;
+            else
+               return Wall;
+            end if;
+      end case;
    end Home_Part_At;
+
+   function Animal_At (X, Y : Integer) return Natural is
+      S : constant Struct_Ref := Built_Struct (Barn);
+      DX, DY : Integer;
+   begin
+      if S = 0 then
+         return 0;
+      end if;
+      DX := X - G.Structs (S).X;
+      DY := Y - G.Structs (S).Y;
+      if DY = 1 and then DX in 1 .. Integer'Min (4, G.Goats) then
+         return 1;
+      elsif DY = 3 and then DX in 1 .. Integer'Min (4, (G.Poultry + 2) / 3) then
+         return 2;
+      end if;
+      return 0;
+   end Animal_At;
+
+   function Rank_Of (P : Person_Ref) return Rank_Kind is
+   begin
+      if P = 0 then
+         return Rank_Kin;
+      elsif P = G.Head then
+         return Rank_Head;
+      elsif G.People (P).Office /= No_Office then
+         return Rank_Officer;
+      elsif G.Head /= 0 and then G.People (G.Head).Spouse = P then
+         return Rank_Spouse;
+      else
+         return Rank_Kin;
+      end if;
+   end Rank_Of;
 
    function Person_At (X, Y : Integer) return Person_Ref is
    begin
@@ -234,7 +318,9 @@ package body Smallholding.State is
                Fold (H, Terrain'Pos (M.Terr) + 8 * M.Elev
                      + 32 * Tier'Pos (M.Canal) + 256 * Crop'Pos (M.Crop_Now)
                      + 2048 * Boolean'Pos (M.Plot)
-                     + 4096 * Boolean'Pos (M.Reclaim));
+                     + 4096 * Boolean'Pos (M.Reclaim)
+                     + 8192 * Boolean'Pos (M.Door_Open)
+                     + 16384 * Boolean'Pos (M.Track));
                Fold (H, M.Seg + 256 * M.Struct);
                Fold (H, M.Water);
                Fold (H, M.Salinity + 128 * M.Palm_Age);
@@ -259,7 +345,7 @@ package body Smallholding.State is
          if S.Used then
             Fold (H, Structure_Kind'Pos (S.Kind) + 16 * S.X + 2048 * S.Y);
             Fold (H, Boolean'Pos (S.Done) + 2 * S.Condition + 256 * S.Fill
-                  + 32768 * S.Composted + 2 ** 28 * Boolean'Pos (S.Door_Open));
+                  + 32768 * S.Composted);
          end if;
       end loop;
       for P of G.People loop
@@ -288,6 +374,8 @@ package body Smallholding.State is
       end loop;
       Fold (H, G.Debt);
       Fold (H, G.Player_X + 128 * G.Player_Y);
+      Fold (H, G.Goats + 256 * G.Poultry + 65536 * Gear_Kind'Pos (G.Gear));
+      Fold (H, G.Tend_Bonus);
       for Q in Quarter loop
          Fold (H, Zone_Kind'Pos (G.Zones (Q)) + 8 * Quarter'Pos (Q));
       end loop;

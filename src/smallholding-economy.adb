@@ -103,6 +103,23 @@ package body Smallholding.Economy is
       G.Report (L_Workers) := Workers (N);
    end Pay_Wages;
 
+   procedure Barn_Year is
+      S : constant Struct_Ref := Built_Struct (Barn);
+      Cond : constant Natural := (if S = 0 then 0 else G.Structs (S).Condition);
+      Up : constant Natural := 100 + G.Tend_Bonus;
+      M : constant Amount := G.Goats * Milk_Per_Goat * Cond / 100 * Up / 100;
+      E : constant Amount := G.Poultry * Eggs_Per_Bird * Cond / 100 * Up / 100;
+   begin
+      G.Stores (Milk) := Sat_Add (G.Stores (Milk), M);
+      G.Stores (Eggs) := Sat_Add (G.Stores (Eggs), E);
+      Add_Line (L_Milk, M);
+      Add_Line (L_Eggs, E);
+      G.Tend_Bonus := 0;
+   end Barn_Year;
+
+   function Dairy_Food return Amount is
+     (G.Stores (Milk) / Milk_Per_Grain + G.Stores (Eggs) / Eggs_Per_Grain);
+
    procedure Family_Eat is
       Need : constant Amount := Family.Food_Need;
       --  Seed grain for next year's sowing is kept back while it can be.
@@ -114,6 +131,19 @@ package body Smallholding.Economy is
       Left := Left - Got;
       Take (Dates, Left, Got);
       Left := Left - Got;
+      --  Milk and eggs from the Barn stand in for grain.
+      declare
+         From_Milk : constant Amount :=
+           Integer'Min (Left, G.Stores (Milk) / Milk_Per_Grain);
+         From_Eggs : Amount;
+      begin
+         G.Stores (Milk) := G.Stores (Milk) - From_Milk * Milk_Per_Grain;
+         Left := Left - From_Milk;
+         From_Eggs := Integer'Min (Left, G.Stores (Eggs) / Eggs_Per_Grain);
+         G.Stores (Eggs) := G.Stores (Eggs) - From_Eggs * Eggs_Per_Grain;
+         Left := Left - From_Eggs;
+         Add_Line (L_Dairy_Food, From_Milk + From_Eggs);
+      end;
       Got := Take_Grain (Integer'Min (Left, Sat_Sub (Grain, Seed)));
       Left := Left - Got;
       if Left > 0 and then G.Short_Pct >= 50 then
@@ -163,6 +193,14 @@ package body Smallholding.Economy is
          G.Sheep := G.Sheep - G.Sheep / 10;
       end if;
       G.Sheep := Integer'Min (G.Sheep, Sheep_Cap);
+      --  The Barn flock: kids and chicks in a fed year, losses in a hungry one.
+      if G.Short_Pct < 25 then
+         G.Goats := Integer'Min (Goat_Cap, G.Goats + G.Year mod 2);
+         G.Poultry := Integer'Min (Poultry_Cap, G.Poultry + 2);
+      else
+         G.Goats := G.Goats - G.Goats / 6;
+         G.Poultry := G.Poultry - G.Poultry / 4;
+      end if;
       G.Stores (Wool) := Sat_Add (G.Stores (Wool), G.Sheep);
       Add_Line (L_Wool_Shorn, G.Sheep);
    end Livestock;
@@ -185,6 +223,11 @@ package body Smallholding.Economy is
       Loss := Loss + L;
       L := G.Stores (Dates) / 10;
       G.Stores (Dates) := G.Stores (Dates) - L;
+      Loss := Loss + L;
+      --  Milk keeps only as a little cheese; eggs do not keep the year.
+      L := G.Stores (Milk) - G.Stores (Milk) / 4 + G.Stores (Eggs) / 2;
+      G.Stores (Milk) := G.Stores (Milk) / 4;
+      G.Stores (Eggs) := G.Stores (Eggs) - G.Stores (Eggs) / 2;
       Loss := Loss + L;
       L := G.Stores (Garden_Produce) / 2;
       G.Stores (Garden_Produce) := G.Stores (Garden_Produce) - L;

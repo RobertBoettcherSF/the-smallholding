@@ -44,11 +44,12 @@ package Smallholding.Hydraulics is
          when Granary => 300, when Brewery => 250, when Sheepfold => 200,
          when Tablet_House | Foremans_Yard | Canal_Gatehouse => 300,
          when Council_Hall => 900, when Food_Dispenser => 30,
-         when Waste_Disposal => 25, when No_Structure => 0);
+         when Waste_Disposal => 25, when Equipment_Room => 300,
+         when Barn => 400, when No_Structure => 0);
    function Build_Plan (K : Structure_Kind) return Positive is
      (case K is
          when Well => 2, when Homestead => 6, when Granary | Brewery => 4,
-         when Sheepfold => 3, when Council_Hall => 10,
+         when Sheepfold | Equipment_Room | Barn => 3, when Council_Hall => 10,
          when Tablet_House | Foremans_Yard | Canal_Gatehouse => 5,
          when others => 1);
    function Stage_Of (R : River_Class) return Elev_Band is

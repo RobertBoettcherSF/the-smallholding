@@ -24,6 +24,17 @@ package Smallholding.Economy is
 
    function Take_Grain (N : Amount) return Amount;
    procedure Pay_Wages;
+   --  The Barn: milk per goat (L) and eggs per bird a year at full
+   --  condition; grain-equivalents (3 L milk or 30 eggs stand in for 1 L).
+   Milk_Per_Goat  : constant := 150;
+   Eggs_Per_Bird  : constant := 80;
+   Milk_Per_Grain : constant := 3;
+   Eggs_Per_Grain : constant := 30;
+   Goat_Cap       : constant := 8;
+   Poultry_Cap    : constant := 20;
+   procedure Barn_Year;
+   --  Grain-equivalent of the milk and eggs in store.
+   function Dairy_Food return Amount;
    procedure Family_Eat;
    procedure Brew_And_Press;
    procedure Livestock;

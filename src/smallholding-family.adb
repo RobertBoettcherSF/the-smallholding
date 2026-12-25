@@ -597,6 +597,9 @@ package body Smallholding.Family is
       end if;
    end Kin_Code;
 
+   function Rank_Code (P : Person_Id) return Natural is
+     (Rank_Kind'Pos (Rank_Of (P)));
+
    procedure Place_At_Home is
       S : constant Struct_Ref := Home_Struct;
       type Offs is array (1 .. 8) of Integer;
@@ -613,7 +616,7 @@ package body Smallholding.Family is
          and then G.Map (X, Y).Terr /= River
          and then G.Map (X, Y).Canal = No_Canal
          and then G.Map (X, Y).Struct = 0
-         and then not (X = Door_X (S) + 1 and then Y = Door_Y (S))
+         and then not G.Map (X, Y).Track
          and then not (X = G.Player_X and then Y = G.Player_Y)
          and then Person_At (X, Y) = 0);
 

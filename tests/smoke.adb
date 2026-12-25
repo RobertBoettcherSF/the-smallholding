@@ -17,6 +17,7 @@ with Smallholding.Report;
 with Smallholding.Wasm_Api;
 with Smallholding.Names;
 with Smallholding.Zones;
+with Smallholding.Economy;
 
 procedure Smoke is
    use Smallholding;
@@ -49,6 +50,9 @@ procedure Smoke is
    begin
       return (if V < 0 then S else S (S'First + 1 .. S'Last));
    end Img;
+
+   function Barn_Cond return Natural is
+     (G.Structs (Built_Struct (Barn)).Condition);
 
    procedure Unit is
       R : Integer;
@@ -118,7 +122,7 @@ procedure Smoke is
              "secondary needs a parent");
       Check (Sim.Plan_Canal (Primary, 20, 5, 30, 5, 0) = E_Head,
              "a root primary starts at the river");
-      R := Sim.Plan_Canal (Secondary, 12, 40, 12, 30, 1);
+      R := Sim.Plan_Canal (Secondary, 24, 40, 24, 30, 1);
       Check (R = E_Zone, "no secondary canal in the Residential quarter, got" & Img (R));
       R := Sim.Plan_Canal (Secondary, 12, 52, 12, 70, 1);
       Check (R = E_Occupied or else R > 0, "secondary from the primary in the Irrigation quarter");
@@ -140,7 +144,7 @@ procedure Smoke is
          for S of G.Structs loop
             if S.Used then
                for DX in 0 .. Footprint (S.Kind) - 1 loop
-                  for DY in 0 .. Footprint (S.Kind) - 1 loop
+                  for DY in 0 .. Footprint_H (S.Kind) - 1 loop
                      if (S.Kind /= Well) /= (Zones.Quarter_Of (S.X + DX, S.Y + DY) = Q_NW) then
                         Home_Ok := False;
                      end if;
@@ -165,7 +169,7 @@ procedure Smoke is
       Check (Zones.Stat (Q_SW, Zones.St_Plots) > 150 and then Zones.Stat (Q_SW, Zones.St_Planted) > 120
              and then Zones.Stat (Q_NW, Zones.St_Plots) = 0 and then Zones.Stat (Q_NE, Zones.St_Plots) = 0,
              "plots counted per quarter, SW" & Img (Zones.Stat (Q_SW, Zones.St_Plots)));
-      Check (Zones.Stat (Q_NW, Zones.St_Buildings) = 3 and then Zones.Stat (Q_SW, Zones.St_Buildings) = 1,
+      Check (Zones.Stat (Q_NW, Zones.St_Buildings) = 5 and then Zones.Stat (Q_SW, Zones.St_Buildings) = 1,
              "buildings counted per quarter");
       Check (Zones.Stat (Q_SW, Zones.St_Canal_Tiles) > 0 and then Zones.Stat (Q_NE, Zones.St_Canal_Tiles) = 0,
              "canal tiles counted per quarter");
@@ -223,28 +227,63 @@ procedure Smoke is
       end;
       --  Partial protection.
       Check (Events.Protect (100, 100) = 25, "protection never cancels an event");
-      --  Avatar, Food Dispenser and Waste Disposal.
+      --  Avatar and the Wohnstallhaus compound.
       Sim.New_Game (1, Moderate);
-      Check (G.Player_X = 8 and then G.Player_Y = 36, "@ starts on the doorstep");
-      Check (Sim.Move_Player (0, -1) = 0 and then G.Player_Y = 35, "@ moves onto the dispenser");
+      Check (G.Player_X = 9 and then G.Player_Y = 39 and then G.Map (9, 39).Track,
+             "@ starts on the packed-earth track at the compound door");
+      declare
+         All_NW : Boolean := True;
+         Kinds  : Natural := 0;
+      begin
+         for S of G.Structs loop
+            if S.Used and then S.Kind in Homestead | Equipment_Room | Barn
+                                        | Food_Dispenser | Waste_Disposal
+            then
+               Kinds := Kinds + 1;
+               for DX in 0 .. Footprint (S.Kind) - 1 loop
+                  for DY in 0 .. Footprint_H (S.Kind) - 1 loop
+                     if Zones.Quarter_Of (S.X + DX, S.Y + DY) /= Q_NW
+                       or else S.Y + DY > 40
+                       or else G.Map (S.X + DX, S.Y + DY).Terr = River
+                     then
+                        All_NW := False;
+                     end if;
+                  end loop;
+               end loop;
+            end if;
+         end loop;
+         Check (Kinds = 5 and then All_NW,
+                "homestead, Equipment Room, Barn, F and X wholly in NW, Y <= 40, clear of the river");
+         Check ((for all Y in 39 .. 41 => G.Map (9, Y).Track
+                   and then Zones.Quarter_Of (9, Y) = Q_NW), "the track runs south inside NW");
+      end;
+      Check (Home_Part_At (7, 36) = Door and then Home_Part_At (11, 36) = Door
+             and then Home_Part_At (9, 38) = Door and then Home_Part_At (3, 34) = Wall
+             and then Home_Part_At (11, 34) = Wall and then Home_Part_At (17, 38) = Wall
+             and then Home_Part_At (5, 36) = Floor and then Home_Part_At (9, 36) = Equip_Floor
+             and then Home_Part_At (10, 35) = Rack and then Home_Part_At (14, 36) = Barn_Floor
+             and then Home_Part_At (9, 39) = Not_Home, "compound walls, doors, floors and tool rack");
+      Check (Animal_At (13, 35) = 1 and then Animal_At (16, 35) = 1 and then Animal_At (13, 37) = 2
+             and then Animal_At (12, 36) = 0 and then Animal_At (14, 36) = 0,
+             "milk goats and poultry stand in the Barn, the walkway stays clear");
+      Check (Sim.Move_Player (-1, 0) = 0 and then G.Player_X = 8, "@ steps onto the dispenser");
       Check (Sim.Interact = 1, "interact opens the Food Dispenser");
-      for S of G.Structs loop
-         if S.Used and then S.Kind = Waste_Disposal then
-            S.Fill := 55;
-            G.Player_X := S.X;
-            G.Player_Y := S.Y;
-         end if;
-      end loop;
-      Check (Sim.Interact = 2 and then G.Last_Amount = 55, "@ composts the waste pit");
-      --  The walk-in homestead: walls, door, floor, family inside.
-      G.Player_X := 8;
-      G.Player_Y := 36;
-      Check (Home_Part_At (7, 36) = Door and then Home_Part_At (3, 34) = Wall
-             and then Home_Part_At (5, 36) = Floor
-             and then Home_Part_At (8, 36) = Not_Home, "homestead hull, door and floor");
-      Check (Sim.Move_Player (-1, 0) = 1 and then G.Player_X = 8
-             and then G.Structs (G.Map (7, 36).Struct).Door_Open,
-             "bumping the shut door opens it");
+      Check (Sim.Move_Player (1, 0) = 0 and then G.Player_X = 9, "@ back on the track");
+      Check (Sim.Move_Player (0, -1) = 1 and then G.Player_Y = 39 and then G.Map (9, 38).Door_Open,
+             "bumping the exterior door opens it");
+      Check (Sim.Move_Player (0, -1) = 0 and then G.Player_Y = 38, "@ steps into the doorway");
+      Check (Sim.Interact = 14, "the door will not close on the @");
+      Check (Sim.Move_Player (0, -1) = 0
+             and then Home_Part_At (G.Player_X, G.Player_Y) = Equip_Floor,
+             "@ walks into the Equipment Room");
+      Check (Sim.Interact = 19, "E on the Equipment Room floor");
+      Check (Sim.Move_Player (0, -1) = 0 and then G.Player_Y = 36, "@ crosses the Equipment Room");
+      Check (Sim.Move_Player (1, -1) = 3 and then G.Gear = Bronze_Spade and then G.Player_X = 9,
+             "bumping the tool rack takes the bronze spade");
+      Check (Sim.Interact = 15 and then G.Gear = Milk_Pail, "E at the rack takes the milk pail");
+      Check (Sim.Move_Player (-1, 0) = 0 and then G.Player_X = 8, "@ beside the homestead door");
+      Check (Sim.Move_Player (-1, 0) = 1 and then G.Map (7, 36).Door_Open,
+             "the interior door to the homestead opens");
       Check (Sim.Move_Player (-1, 0) = 0 and then G.Player_X = 7, "@ steps into the doorway");
       Check (Sim.Interact = 14, "the door will not close on the @");
       Check (Sim.Move_Player (-1, 0) = 0 and then G.Player_X = 6, "@ walks inside");
@@ -274,10 +313,89 @@ procedure Smoke is
              and then G.Player_X = 8, "@ walks back out");
       G.Face_X := -1;
       G.Face_Y := 0;
-      Check (Sim.Interact = 12 and then not G.Structs (G.Map (7, 36).Struct).Door_Open,
+      Check (Sim.Interact = 12 and then not G.Map (7, 36).Door_Open,
              "E beside the open door closes it");
       Check (Sim.Move_Player (-1, 0) = 1 and then Sim.Interact = 12
              and then Sim.Interact = 11, "the door opens and closes again with E");
+      --  On through the Equipment Room into the Barn.
+      Check (Sim.Move_Player (1, 0) = 0 and then Sim.Move_Player (1, 0) = 0
+             and then G.Player_X = 10, "@ crosses to the Barn door");
+      Check (Sim.Move_Player (1, 0) = 1 and then G.Map (11, 36).Door_Open,
+             "the interior door to the Barn opens");
+      Check (Sim.Move_Player (1, 0) = 0 and then Sim.Move_Player (1, 0) = 0
+             and then Home_Part_At (G.Player_X, G.Player_Y) = Barn_Floor,
+             "@ walks onto the Barn floor");
+      Check (Sim.Interact = 18 and then G.Last_Amount = G.Goats + 1000 * G.Poultry,
+             "E on the Barn floor counts the flock");
+      Check (Sim.Move_Player (1, -1) = 4 and then G.Last_Act = 16 and then G.Tend_Bonus = 20,
+             "bumping a milk goat with the pail tends it (+20 %)");
+      Check (Sim.Interact = 16, "E tends the goat ahead");
+      Check (Sim.Move_Player (1, 1) = 4 and then G.Last_Act = 17, "bumping the poultry tends them");
+      Check (Sim.Move_Player (14, 0) = E_Bounds, "one step at a time");
+      Check (Sim.Move_Player (-1, 0) = 0 and then Sim.Move_Player (-1, 0) = 0
+             and then Sim.Move_Player (-1, 1) = 0 and then G.Player_X = 9 and then G.Player_Y = 37,
+             "@ back through the Barn door to the Equipment Room");
+      Check (Sim.Move_Player (0, 1) = 0 and then Sim.Move_Player (0, 1) = 0
+             and then G.Player_Y = 39 and then G.Map (G.Player_X, G.Player_Y).Track,
+             "@ out of the exterior door onto the track");
+      G.Face_X := 0;
+      G.Face_Y := -1;
+      Check (Sim.Interact = 12 and then not G.Map (9, 38).Door_Open, "E closes the exterior door");
+      --  Milk and eggs: the Barn feeds the household.
+      Sim.New_Game (3, Moderate);
+      declare
+         Need : constant Amount := Family.Food_Need;
+      begin
+         Check (G.Goats = 6 and then G.Poultry = 12 and then G.Stores (Milk) > 0
+                and then G.Stores (Eggs) > 0, "a modest flock with milk and eggs from the start");
+         Sim.End_Year;
+         Check (G.Report (L_Milk) = 6 * Economy.Milk_Per_Goat * Barn_Cond / 100
+                and then G.Report (L_Eggs) = 12 * Economy.Eggs_Per_Bird * Barn_Cond / 100
+                and then G.Report (L_Milk) > 0,
+                "the Barn gives milk" & Img (G.Report (L_Milk)) & " L and" & Img (G.Report (L_Eggs)) & " eggs");
+         Check (G.Report (L_Dairy_Food) >= (G.Report (L_Milk) + 120) / Economy.Milk_Per_Grain
+                and then G.Report (L_Dairy_Food) <= Need,
+                "milk and eggs stand in for grain:" & Img (G.Report (L_Dairy_Food)) & " L");
+      end;
+      Sim.New_Game (3, Moderate);
+      G.Gear := Milk_Pail;
+      G.Player_X := 12;
+      G.Player_Y := 36;
+      Check (Sim.Move_Player (1, -1) = 4, "tend the goats before the year");
+      Sim.End_Year;
+      Check (G.Report (L_Milk) = 6 * Economy.Milk_Per_Goat * Barn_Cond / 100 * 120 / 100,
+             "tended goats give 20 % more milk:" & Img (G.Report (L_Milk)));
+      --  Ranks and the Family Ledger.
+      declare
+         Head : constant Person_Ref := G.Head;
+         Wife : constant Person_Ref := G.People (Head).Spouse;
+         Kid  : Person_Ref := 0;
+         Q    : constant String := Character'Val (16#E2#) & Character'Val (16#99#) & Character'Val (16#9B#);
+         Dot  : constant String := "[" & Character'Val (16#E2#) & Character'Val (16#97#) & Character'Val (16#8F#) & "]";
+      begin
+         for P in Person_Id loop
+            if G.People (P).St = Living and then Family.Kin_Code (P) = 2
+              and then G.People (P).Office = No_Office
+            then
+               Kid := P;
+            end if;
+         end loop;
+         Check (Family.Rank_Code (Head) = 0 and then Family.Rank_Code (Wife) = 2
+                and then Kid /= 0 and then Family.Rank_Code (Kid) = 3,
+                "ranks: Head of Household, spouse, child");
+         Check (G.Chron (1).Kind = Ch_Founding and then G.Chron (1).Who = Head
+                and then G.Chron (1).Rank = Rank_Head, "the founding entry is stamped with the Head's rank");
+         Smallholding.Report.Build_Entry (1);
+         declare
+            Txt : constant String := Smallholding.Report.Buf (1 .. Smallholding.Report.Len);
+            Want : constant String := Dot & " " & Q & " Year 1: founding of the House, ";
+         begin
+            Check (Txt'Length > Want'Length and then Txt (1 .. Want'Length) = Want,
+                   "ledger entry: coat of arms, rank, year, kind and name: " & Txt);
+         end;
+         Check ((for some C in 1 .. G.Chron_Count => G.Chron (C).Kind = Ch_Barn
+                   and then G.Chron (C).A = G.Report (L_Milk)), "the barn ledger entry for year 1");
+      end;
       G.Player_X := 3;
       G.Player_Y := 30;
       Check (Sim.Move_Player (-1, 0) = E_River, "the river blocks @");
@@ -441,6 +559,25 @@ procedure Smoke is
       Line (16#70110#);
       R := Wasm_Api.Sync;
       Put_Line ("T " & Img (Wasm_Api.Text (2, 0)) & " " & Img (Wasm_Api.Text (3, 64)));
+      --  Through the compound: rack, Barn, tending, then a year.
+      R := Wasm_Api.New_Game (11, 1);
+      R := Wasm_Api.Move_Player (0, -1);
+      R := Wasm_Api.Move_Player (0, -1);
+      R := Wasm_Api.Move_Player (0, -1);
+      R := Wasm_Api.Move_Player (0, -1);
+      R := Wasm_Api.Move_Player (1, -1);
+      R := Wasm_Api.Interact;
+      R := Wasm_Api.Move_Player (1, 0);
+      R := Wasm_Api.Move_Player (1, 0);
+      R := Wasm_Api.Move_Player (1, 0);
+      R := Wasm_Api.Move_Player (1, 0);
+      R := Wasm_Api.Move_Player (1, -1);
+      Line (16#BA44#);
+      R := Wasm_Api.End_Year;
+      Line (16#BA44#);
+      R := Wasm_Api.Sync;
+      Put_Line ("B " & Img (Wasm_Api.Text (6, 1)) & " " & Img (Wasm_Api.Text (6, 2))
+                & " " & Img (Wasm_Api.Text (0, 0)));
       --  Rezoning the quarters, then an Auto run.
       R := Wasm_Api.New_Game (7, 1);
       R := Wasm_Api.Set_Quarter_Zone (1, 1);

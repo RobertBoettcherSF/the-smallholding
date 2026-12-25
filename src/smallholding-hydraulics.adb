@@ -185,13 +185,14 @@ package body Smallholding.Hydraulics is
 
    function Check_Structure (K : Structure_Kind; X, Y : Integer) return Integer is
       F : constant Positive := Footprint (K);
+      FH : constant Positive := Footprint_H (K);
       Beside_Canal : Boolean := False;
       Count : Natural := 0;
    begin
       if K = No_Structure then
          return E_Unknown;
       end if;
-      if not (Grid.In_Map (X, Y) and then Grid.In_Map (X + F - 1, Y + F - 1)) then
+      if not (Grid.In_Map (X, Y) and then Grid.In_Map (X + F - 1, Y + FH - 1)) then
          return E_Bounds;
       end if;
       for S of G.Structs loop
@@ -202,7 +203,7 @@ package body Smallholding.Hydraulics is
       if (K = Homestead and then Count >= 1)
         or else (K in Well | Shaduf | Waste_Disposal | Food_Dispenser
                  and then Count >= 8)
-        or else (K = Council_Hall and then Count >= 1)
+        or else (K in Council_Hall | Equipment_Room | Barn and then Count >= 1)
         or else (K in Granary | Brewery | Sheepfold and then Count >= 4)
         or else (K in Tablet_House | Foremans_Yard | Canal_Gatehouse
                  and then Count >= 1)
@@ -210,7 +211,7 @@ package body Smallholding.Hydraulics is
          return E_Full;
       end if;
       for DX in 0 .. F - 1 loop
-         for DY in 0 .. F - 1 loop
+         for DY in 0 .. FH - 1 loop
             if G.Map (X + DX, Y + DY).Terr = River then
                return E_River;
             end if;
@@ -265,9 +266,9 @@ package body Smallholding.Hydraulics is
       end if;
       G.Structs (Id) := (Used => True, Kind => K, X => X, Y => Y,
                          Done => False, Condition => 100, Fill => 0,
-                         Composted => 0, Door_Open => False);
+                         Composted => 0);
       for DX in 0 .. F - 1 loop
-         for DY in 0 .. F - 1 loop
+         for DY in 0 .. Footprint_H (K) - 1 loop
             declare
                M : Tile renames G.Map (X + DX, Y + DY);
             begin

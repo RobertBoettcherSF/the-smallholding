@@ -15,6 +15,9 @@ package Smallholding.Family is
    function Food_Need return Amount;                     --  litres a year
    function Living_Count return Natural;
    function Heir_Rank (P : Person_Id) return Natural;   --  0 = not an heir
+   --  Ledger rank: 0 Head of Household, 1 officeholder, 2 the Head's
+   --  spouse, 3 heir / child / kin.
+   function Rank_Code (P : Person_Id) return Natural;
 
    --  Location code for the ledger: 0 Homestead, 1 office building
    --  (Location_Ref = structure), 2 married out (Location_Ref = house),

@@ -85,11 +85,21 @@ package body Smallholding.Sim is
       --  Waste Disposal pit flank the beaten path just outside the door.
       Hydraulics.Add_Structure (Homestead, 3, 34, St);
       Hydraulics.Complete_Structure (St);
-      Hydraulics.Add_Structure (Food_Dispenser, 8, 35, St);
+      --  The Wohnstallhaus compound: the Equipment Room and the Barn share
+      --  walls with the homestead; the Equipment Room's south door opens
+      --  onto a packed-earth track running south towards the fields.
+      Hydraulics.Add_Structure (Equipment_Room, 8, 34, St);
+      Hydraulics.Complete_Structure (St);
+      Hydraulics.Add_Structure (Barn, 12, 34, St);
+      Hydraulics.Complete_Structure (St);
+      for Y in 39 .. 41 loop
+         G.Map (9, Y).Track := True;
+      end loop;
+      Hydraulics.Add_Structure (Food_Dispenser, 8, 39, St);
       Hydraulics.Complete_Structure (St);
       Hydraulics.Add_Structure (Well, 7, 54, St);
       Hydraulics.Complete_Structure (St);
-      Hydraulics.Add_Structure (Waste_Disposal, 8, 37, St);
+      Hydraulics.Add_Structure (Waste_Disposal, 10, 39, St);
       Hydraulics.Complete_Structure (St);
       --  A kitchen strip just north of the primary canal.
       for X in 3 .. 8 loop
@@ -118,8 +128,12 @@ package body Smallholding.Sim is
       G.Stores (Silver) := 10;
       G.Sheep := 12;
       G.Oxen := 2;
-      G.Player_X := 8;     --  on the doorstep
-      G.Player_Y := 36;
+      G.Goats := 6;
+      G.Poultry := 12;
+      G.Stores (Milk) := 120;
+      G.Stores (Eggs) := 60;
+      G.Player_X := 9;     --  on the track, at the compound's door
+      G.Player_Y := 39;
       G.Cue_Count := 0;
    end Starting_Holding;
 
@@ -149,6 +163,7 @@ package body Smallholding.Sim is
       Crops.Count_Fields;
       Events.Draw_River;
       G.Peak_Grain := Grain;
+      Chronicle (Ch_Founding, G.Head, 0);
       Family.Place_At_Home;
    end New_Game;
 
@@ -533,6 +548,28 @@ package body Smallholding.Sim is
       Hydraulics.Recompute_Command;
    end Survey;
 
+   --  The tool rack: hands free -> bronze spade -> milk pail -> sickle.
+   procedure Use_Rack is
+   begin
+      G.Gear := (if G.Gear = Gear_Kind'Last then Gear_Kind'First
+                 else Gear_Kind'Succ (G.Gear));
+      G.Last_Act := 15;
+      G.Last_Amount := Gear_Kind'Pos (G.Gear);
+      Push_Cue (Cue_Step);
+   end Use_Rack;
+
+   --  Tending the barn animals once a year raises the year's milk and
+   --  eggs by 10 % (20 % for the goats with the milk pail in hand).
+   procedure Tend (Animal : Natural) is
+      Bonus : constant Natural :=
+        (if Animal = 1 and then G.Gear = Milk_Pail then 20 else 10);
+   begin
+      G.Tend_Bonus := Integer'Max (G.Tend_Bonus, Bonus);
+      G.Last_Act := 15 + Animal;
+      G.Last_Amount := G.Tend_Bonus;
+      Push_Cue (Cue_Dispense);
+   end Tend;
+
    --  The @ avatar.
    function Move_Player (DX, DY : Integer) return Integer is
       NX, NY : Integer;
@@ -556,16 +593,25 @@ package body Smallholding.Sim is
          when Wall =>
             return E_Wall;
          when Door =>
-            if not G.Structs (G.Map (NX, NY).Struct).Door_Open then
+            if not G.Map (NX, NY).Door_Open then
                --  Bumping the shut door opens it; the @ stays put.
-               G.Structs (G.Map (NX, NY).Struct).Door_Open := True;
+               G.Map (NX, NY).Door_Open := True;
                G.Last_Act := 11;
                Push_Cue (Cue_Gate);
                return 1;
             end if;
+         when Rack =>
+            --  Bumping the tool rack takes the next piece of gear.
+            Use_Rack;
+            return 3;
          when others =>
             null;
       end case;
+      if Animal_At (NX, NY) /= 0 then
+         --  Bumping an animal tends it.
+         Tend (Animal_At (NX, NY));
+         return 4;
+      end if;
       declare
          P : constant Person_Ref := Person_At (NX, NY);
       begin
@@ -586,10 +632,19 @@ package body Smallholding.Sim is
       M : constant Tile := G.Map (X, Y);
       Cleared : Natural;
    begin
-      if Home_Part_At (X, Y) = Floor then
-         G.Last_Amount := Family.Living_Count;
-         return 13;   --  inside the homestead
-      end if;
+      case Home_Part_At (X, Y) is
+         when Floor =>
+            G.Last_Amount := Family.Living_Count;
+            return 13;   --  inside the homestead
+         when Barn_Floor =>
+            G.Last_Amount := G.Goats + 1000 * G.Poultry;
+            return 18;   --  inside the Barn
+         when Equip_Floor =>
+            G.Last_Amount := Gear_Kind'Pos (G.Gear);
+            return 19;   --  inside the Equipment Room
+         when others =>
+            null;
+      end case;
       if M.Struct /= 0 and then G.Structs (M.Struct).Done then
          case G.Structs (M.Struct).Kind is
             when Food_Dispenser =>
@@ -646,6 +701,14 @@ package body Smallholding.Sim is
             G.Last_Act := 10;
             return 10;
          end if;
+         if Home_Part_At (AX, AY) = Rack then
+            Use_Rack;
+            return 15;
+         end if;
+         if Animal_At (AX, AY) /= 0 then
+            Tend (Animal_At (AX, AY));
+            return G.Last_Act;
+         end if;
       end if;
       for K in 1 .. 2 loop
          declare
@@ -654,7 +717,7 @@ package body Smallholding.Sim is
          begin
             if Home_Part_At (X, Y) = Door then
                declare
-                  Dr : Structure renames G.Structs (G.Map (X, Y).Struct);
+                  Dr : Tile renames G.Map (X, Y);
                begin
                   if not Dr.Door_Open then
                      Dr.Door_Open := True;
@@ -926,6 +989,10 @@ package body Smallholding.Sim is
             end if;
          end loop;
       end;
+      Economy.Barn_Year;
+      if G.Year = 1 or else G.Year mod 5 = 0 then
+         Chronicle (Ch_Barn, G.Report (L_Milk), G.Report (L_Eggs));
+      end if;
       Economy.Family_Eat;
       Economy.Tribute (Harvest_Grain);
       Economy.Brew_And_Press;

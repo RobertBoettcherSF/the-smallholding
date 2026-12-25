@@ -101,7 +101,8 @@ package Smallholding.Wasm_Api is
      with Export, Convention => C, External_Name => "sh_off";
 
    --  Text: 0 annual, 1 summaries, 2 full report; 3 name (Arg = index),
-   --  4 report line label (Arg = line), 5 quarter lines. Returns the length.
+   --  4 report line label (Arg = line), 5 quarter lines, 6 one Family
+   --  Ledger entry with coat of arms and rank (Arg = entry, 1-based). Returns the length.
    function Text (Kind, Arg : Integer) return Integer
      with Export, Convention => C, External_Name => "sh_text";
    function Text_Ptr return Integer
