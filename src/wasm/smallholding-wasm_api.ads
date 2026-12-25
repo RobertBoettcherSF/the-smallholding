@@ -1,0 +1,99 @@
+--  The integer host interface (wasm exports). The page calls these and
+--  reads the flat state view (sh_view_ptr) and the text buffer
+--  (sh_text_ptr) out of wasm memory. Native tests call the same code.
+with Interfaces; use Interfaces;
+
+package Smallholding.Wasm_Api is
+
+   function New_Game (Seed : Unsigned_32; Band : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_new";
+   function Year return Integer
+     with Export, Convention => C, External_Name => "sh_year";
+   function Ended return Integer
+     with Export, Convention => C, External_Name => "sh_ended";
+   function Hash_Hi return Unsigned_32
+     with Export, Convention => C, External_Name => "sh_hash_hi";
+   function Hash_Lo return Unsigned_32
+     with Export, Convention => C, External_Name => "sh_hash_lo";
+
+   --  Actions (0 or id, or a negative error code).
+   function Plan_Canal (T, X0, Y0, X1, Y1, Parent : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_plan_canal";
+   function Place (K, X, Y : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_place";
+   function Fit (S, W : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_fit";
+   function Set_Inlet (S, V : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_inlet";
+   function Set_Share (S, P : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_share";
+   function Set_Regulator (S, M : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_regulator";
+   function Set_Outlets (S, V : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_outlets";
+   function Desilt (S : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_desilt";
+   function Repair (S : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_repair";
+   function Reclaim (X0, Y0, X1, Y1 : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_reclaim";
+   function Reclaim_Along (S : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_reclaim_along";
+   function Plant (X0, Y0, X1, Y1, C : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_plant";
+   function Set_Gangs (N : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_gangs";
+   function Set_Ration (L : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_ration";
+   function Set_Work_Share (P : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_set_work_share";
+   function Appoint (O, P : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_appoint";
+   function Dismiss (O : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_dismiss";
+   function Borrow (N : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_borrow";
+   function Repay (N : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_repay";
+   function Cancel_Work (W : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_cancel_work";
+   function Retire return Integer
+     with Export, Convention => C, External_Name => "sh_retire";
+   function End_Year return Integer
+     with Export, Convention => C, External_Name => "sh_end_year";
+   function Auto_Year (Behaviour : Unsigned_32) return Integer
+     with Export, Convention => C, External_Name => "sh_auto_year";
+
+   --  The @ avatar.
+   function Move_Player (DX, DY : Integer) return Integer
+     with Export, Convention => C, External_Name => "move_player";
+   function Interact return Integer
+     with Export, Convention => C, External_Name => "interact";
+   function Dispense return Integer
+     with Export, Convention => C, External_Name => "sh_dispense";
+
+   --  Flat state view: Sync fills it; Ptr gives its byte address and
+   --  Off (section) the index of each section (see app.js).
+   function Sync return Integer
+     with Export, Convention => C, External_Name => "sh_sync";
+   function View_Ptr return Integer
+     with Export, Convention => C, External_Name => "sh_view_ptr";
+   function Off (Section : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_off";
+
+   --  Text: 0 annual, 1 summaries, 2 full report; 3 name (Arg = index),
+   --  4 report line label (Arg = line). Returns the length.
+   function Text (Kind, Arg : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_text";
+   function Text_Ptr return Integer
+     with Export, Convention => C, External_Name => "sh_text_ptr";
+
+   --  Sound cue queue: count, cue at index (1-based), clear.
+   function Cue_Count return Integer
+     with Export, Convention => C, External_Name => "sh_cue_count";
+   function Cue_At (I : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_cue";
+   function Cue_Clear return Integer
+     with Export, Convention => C, External_Name => "sh_cue_clear";
+
+end Smallholding.Wasm_Api;

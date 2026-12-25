@@ -1,0 +1,32 @@
+// Loads docs/app.js against a tiny fake DOM and the real wasm, starts a
+// game, walks the @, opens every desk module, runs Auto years and both
+// views. Fails on any thrown error. No browser needed.
+import { readFileSync } from "node:fs";
+const dir = process.argv[2] || "docs";
+const els = {};
+function el(id) {
+  if (!els[id]) els[id] = { id, style: {}, innerHTML: "", textContent: "", value: id === "seed" ? "3" : id === "band" ? "1" : id === "tool" ? "inspect" : "",
+    classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, v) { (v ?? !this._s.has(c)) ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } },
+    childNodes: [], clientWidth: 900, clientHeight: 600, width: 0, height: 0,
+    addEventListener() {}, insertBefore(n) { this.childNodes.unshift(n); }, removeChild() { this.childNodes.pop(); }, get lastChild() { return null; }, get firstChild() { return null; },
+    getBoundingClientRect() { return { left: 0, top: 0 }; }, getAttribute() { return null; }, insertAdjacentHTML(_, h) { throw new Error(h); }, click() {},
+    getContext() { return new Proxy({}, { get: (t, k) => k in t ? t[k] : () => {}, set: (t, k, v) => { t[k] = v; return true; } }); } };
+  return els[id];
+}
+globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
+globalThis.document = { getElementById: el, addEventListener() {}, querySelectorAll() { return []; }, createElement() { return el("x" + Math.random()); }, body: el("body") };
+globalThis.performance = performance;
+globalThis.fetch = async (u) => ({ ok: true, arrayBuffer: async () => readFileSync(dir + "/" + u), text: async () => readFileSync(dir + "/" + u, "utf8") });
+const src = readFileSync(dir + "/app.js", "utf8") + "\n;globalThis.__t = { ui, move, interact, openDesk, drawDesk, toggleView, toggleLayer, endYear, refresh, H: function (i) { return H(i); }, W: function () { return W; }, boot };";
+let started = false;
+(0, eval)(src.replace(/boot\(\)\.catch[\s\S]*$/, "") + "\n;globalThis.__t = { ui, move, interact, openDesk, drawDesk, toggleView, toggleLayer, endYear, refresh, H: function (i) { return H(i); }, W: function () { return W; }, boot };");
+const t = globalThis.__t;
+await t.boot();
+if (process.env.DUMP) { console.log(els.term.innerHTML.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").split("\n").slice(0, 40).map(l => l.slice(0, 84)).join("\n")); console.log(els.status.textContent); console.log(els.hud.innerHTML.replace(/<[^>]+>/g, "")); }
+t.move(1, 0); t.move(0, 1); t.move(-1, -1); t.interact();
+for (let m = 1; m <= 7; m++) { t.openDesk(m); }
+t.toggleView(); t.refresh(); t.toggleLayer(); t.refresh(); t.toggleView();
+t.endYear();
+for (let y = 0; y < 30 && !t.H(1); y++) { t.W().sh_auto_year(0x5EED ^ 3); t.refresh(); }
+for (let m = 1; m <= 7; m++) { t.openDesk(m); }
+console.log("page ok: year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");

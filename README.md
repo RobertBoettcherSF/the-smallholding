@@ -1,0 +1,28 @@
+# The Smallholding
+
+A turn-based family smallholding on the southern Mesopotamian alluvium, played in the browser. You run an 84 × 84 holding beside the river: dig canals, set Head-Gates and regulators, reclaim marsh and salt flat, feed the family and the work gangs, and keep the six offices filled across generations.
+
+**Play:** https://robertboettchersf.github.io/the-smallholding/
+
+## How to play
+
+- **Map:** the Roguelike Terminal View is the default; **V** switches to the isometric view. **M** switches between the holding map and the canal works map.
+- **The `@`:** walk with WASD, the arrow keys, hjkl (yubn diagonals) or the on-screen D-pad. **E** or **Space** uses what is underfoot or ahead: the Food Dispenser `F`, a Waste Disposal pit `X`, a Head-Gate `H`, a well `O`.
+- **Clay-Tablet Desk:** **O** or **Tab** opens all six offices in one place (Head of Household, Canal Overseer, Gang Foreman, Granary Steward, Scribe, City Steward); **1–6** picks one, **7** or **L** opens the Family Ledger, **Esc** closes it.
+- **Tools:** plan canals, build, reclaim and plant from the side panel by clicking the map.
+- **Year:** **Shift+Y** ends the year and shows the annual report. **Shift+A** lets the Auto steward play: it stops for the year-15 report and ends with the final report (year 150 at most).
+- **Sound** is off until you press **Shift+S**. **F9** shows diagnostics.
+
+Glyphs: `~` river, `=` primary canal, `-` and `|` smaller canals, `_` drain, `H` Head-Gate, `R` regulator, `G` gate, `O` well, `L` shaduf, `F` Food Dispenser, `X` Waste Disposal, `#` homestead (other buildings by letter), `"` grain, `%` sesame, `T` date palm, `,` marsh, `:` salt flat, `.` steppe, `^` levee.
+
+Areas use Sumerian measures: 1 tile = 100 m², 36 tiles = 1 iku, 18 iku = 1 bur.
+
+## Build and test
+
+All game logic is Plain Ada (Ada 2022) compiled to WebAssembly with AdaWebPack; `docs/app.js` only draws and calls integer exports.
+
+- `./build.sh` builds `docs/smallholding.wasm` and stamps `docs/version.txt`.
+- `GNATMAKE=/path/to/gnatmake ./run-tests.sh` builds natively with `-gnat2022 -gnata -gnatwa -gnatwe`, runs the unit and Auto smoke tests, checks that the native and wasm state hashes match line for line, runs a headless page check and the clean-repo check.
+- `./run-batch.sh [seeds] [band]` runs multi-seed Auto playtests with year-15 and final reports.
+
+The design is in [DESIGN.md](DESIGN.md). Licence: MIT.

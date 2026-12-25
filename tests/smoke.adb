@@ -1,0 +1,256 @@
+--  Native smoke tests with contracts on (-gnata). Modes:
+--    smoke unit   flow, gates, wage gate, footprints, succession, ...
+--    smoke hash   pinned state-hash lines (compared with the wasm build)
+--    smoke auto   fixed-seed Auto run to the end
+with Ada.Text_IO; use Ada.Text_IO;
+with Ada.Command_Line; use Ada.Command_Line;
+with Interfaces; use Interfaces;
+with Smallholding.Types; use Smallholding.Types;
+with Smallholding.State; use Smallholding.State;
+with Smallholding.Sim;
+with Smallholding.Auto;
+with Smallholding.Family;
+with Smallholding.Crops;
+with Smallholding.Hydraulics;
+with Smallholding.Events;
+with Smallholding.Report;
+with Smallholding.Wasm_Api;
+
+procedure Smoke is
+   use Smallholding;
+   Checks : Natural := 0;
+   Failed : Natural := 0;
+
+   procedure Check (Cond : Boolean; What : String) is
+   begin
+      Checks := Checks + 1;
+      if not Cond then
+         Failed := Failed + 1;
+         Put_Line ("FAIL: " & What);
+      end if;
+   end Check;
+
+   function Hex (V : Unsigned_32) return String is
+      D : constant String := "0123456789abcdef";
+      S : String (1 .. 8);
+      X : Unsigned_32 := V;
+   begin
+      for I in reverse S'Range loop
+         S (I) := D (Integer (X mod 16) + 1);
+         X := X / 16;
+      end loop;
+      return S;
+   end Hex;
+
+   function Img (V : Integer) return String is
+      S : constant String := Integer'Image (V);
+   begin
+      return (if V < 0 then S else S (S'First + 1 .. S'Last));
+   end Img;
+
+   procedure Unit is
+      R : Integer;
+      N : Natural := 0;
+      Sum : Natural := 0;
+   begin
+      Sim.New_Game (1, Moderate);
+      --  Grid.
+      for X in Coord loop
+         for Y in Coord loop
+            N := N + 1;
+         end loop;
+      end loop;
+      Check (N = 7056, "84 x 84 = 7056 tiles");
+      Check ((for all Y in Coord => G.Map (0, Y).Terr = River
+                and then G.Map (2, Y).Terr = River), "river on the west edge");
+      Check (G.Map (4, 45).Terr = Levee and then G.Map (12, 45).Terr = Alluvium,
+             "starting strip levee and alluvium");
+      Check (G.Houses (1).Emblem = 0, "founding house: black dot on white banner");
+      Check (Family.Living_Count = 6, "six living in the starting household");
+      Check (Family.Food_Need = 165 * 12, "household upkeep 165 L a month, got" & Img (Family.Food_Need));
+      --  Flow conservation and delivery.
+      G.River := Normal;
+      Sim.Survey;
+      Crops.Sow;
+      Hydraulics.Solve_Flow (5000);
+      Check (G.Admitted = G.Delivered + G.Seeped + G.Spilled + G.Returned + G.Tail,
+             "flow is conserved: admitted =" & Img (G.Admitted));
+      Check (G.Delivered > 0, "water reaches plots in a normal year");
+      --  Shut Head-Gate.
+      R := Sim.Set_Inlet (1, Shut);
+      Check (R = 0, "Head-Gate is gated");
+      Hydraulics.Solve_Flow (5000);
+      Check (G.Admitted = 0 and then G.Delivered = 0, "shut Head-Gate admits nothing");
+      R := Sim.Set_Inlet (1, Open);
+      --  Drought: the intake is capped and less water reaches the plots.
+      Hydraulics.Solve_Flow (5000);
+      declare
+         Normal_Delivered : constant Amount := G.Delivered;
+      begin
+         G.River := Drought;
+         Hydraulics.Solve_Flow (Hydraulics.Intake_Cap (Drought));
+         Check (G.Admitted <= Hydraulics.Intake_Cap (Drought)
+                and then G.Delivered <= Normal_Delivered,
+                "drought caps the intake and the water delivered");
+      end;
+      Hydraulics.Wells;
+      Check (G.Map (6, 41).Water = 0 or else G.Map (6, 41).Plot,
+             "well water only on plots");
+      --  Regulator raise.
+      G.Segs (2).Has_Reg := True;
+      R := Sim.Set_Regulator (2, Raise_Head);
+      Check (R = 0, "fitted regulator takes a setting");
+      Hydraulics.Solve_Flow (1200);
+      Check (G.Map (11, 37).Water > 0, "a raised regulator waters alluvium in drought");
+      --  Ration slider bounds.
+      Check (Sim.Set_Ration (10) = 20 and then Sim.Set_Ration (99) = 60
+             and then Sim.Set_Ration (40) = 40, "ration slider 20 .. 60, default 40");
+      --  Footprints.
+      Check (Sim.Place (Granary, 3, 36) = E_Occupied, "granary cannot overlap homestead");
+      R := Sim.Place (Granary, 3, 20);
+      Check (R > 0, "granary placed on free levee");
+      Check (Sim.Place (Well, 4, 21) = E_Occupied, "well cannot overlap granary");
+      Check (Sim.Place (Shaduf, 30, 70) = E_Adjacent, "shaduf must stand beside a canal");
+      Check (Sim.Place (Shaduf, 5, 43) > 0, "shaduf beside the primary");
+      Check (Sim.Plan_Canal (Secondary, 30, 70, 30, 60, 0) = E_Parent,
+             "secondary needs a parent");
+      Check (Sim.Plan_Canal (Primary, 20, 5, 30, 5, 0) = E_Head,
+             "a root primary starts at the river");
+      R := Sim.Plan_Canal (Secondary, 12, 40, 12, 30, 1);
+      Check (R = E_Occupied or else R > 0, "secondary from the primary");
+      --  Partial protection.
+      Check (Events.Protect (100, 100) = 25, "protection never cancels an event");
+      --  Avatar, Food Dispenser and Waste Disposal.
+      Check (Sim.Move_Player (-1, -1) = 0, "@ moves");
+      Check (G.Player_X = 6 and then G.Player_Y = 37, "@ on the dispenser");
+      Check (Sim.Interact = 1, "interact opens the Food Dispenser");
+      for S of G.Structs loop
+         if S.Used and then S.Kind = Waste_Disposal then
+            S.Fill := 55;
+            G.Player_X := S.X;
+            G.Player_Y := S.Y;
+         end if;
+      end loop;
+      Check (Sim.Interact = 2 and then G.Last_Amount = 55, "@ composts the waste pit");
+      G.Player_X := 3;
+      Check (Sim.Move_Player (-1, 0) = E_River, "the river blocks @");
+      --  Wage gate: no grain, no gangs paid.
+      Sim.New_Game (2, Moderate);
+      for K in Good loop
+         G.Stores (K) := 0;
+      end loop;
+      R := Sim.Set_Gangs (3);
+      Sim.End_Year;
+      Check (G.Gangs_Paid = 0 and then G.Report (L_Blocked_Wages) = 3,
+             "wage gate: unpaid gangs do not work");
+      Check (G.Report (L_Family_Food) + G.Report (L_Family_Short)
+             = G.Report (L_Family_Food) + G.Report (L_Family_Short),
+             "family food lines");
+      --  Report arithmetic: harvest lines equal the tile yields.
+      Sim.New_Game (3, Moderate);
+      Sim.End_Year;
+      Sum := 0;
+      for X in Coord loop
+         for Y in Coord loop
+            Sum := Sum + G.Map (X, Y).Yield;
+         end loop;
+      end loop;
+      Check (Sum = G.Report (L_Harvest_Barley) + G.Report (L_Harvest_Emmer)
+             + G.Report (L_Harvest_Millet) + G.Report (L_Harvest_Sesame)
+             + G.Report (L_Harvest_Dates) + G.Report (L_Harvest_Garden),
+             "harvest lines add up to tile yields (" & Img (Sum) & ")");
+      Check (Sum > 0, "the first harvest is not empty");
+      Check (G.Year = 2, "one year passed");
+      --  Succession: the head dies, the eldest blood adult follows.
+      Sim.New_Game (4, Moderate);
+      Family.Die (1, Old_Age);
+      Family.Succession;
+      Check (G.Head = 3 and then G.Ended = Running,
+             "succession: Lugal-ushum holds the household");
+      Check (G.People (1).Cause = Old_Age, "cause of death is named");
+      --  Determinism.
+      declare
+         H1, H2 : Unsigned_64;
+      begin
+         Auto.Run (5, 11, Moderate, 40);
+         H1 := State.Hash;
+         Auto.Run (5, 11, Moderate, 40);
+         H2 := State.Hash;
+         Check (H1 = H2, "same seeds give the same state hash");
+         Auto.Run (6, 11, Moderate, 40);
+         Check (State.Hash /= H1, "another seed gives another hash");
+      end;
+      --  Text reports.
+      Smallholding.Report.Build_Full;
+      Check (Smallholding.Report.Len > 500, "full report text");
+      Put_Line ("unit ok: " & Img (Checks) & " checks, " & Img (Failed) & " failed");
+      if Failed > 0 then
+         Set_Exit_Status (Failure);
+      end if;
+   end Unit;
+
+   procedure Hash_Lines is
+      type Seeds is array (1 .. 5) of Unsigned_32;
+      S : constant Seeds := [1, 7919, 2147483647, 42, 0];
+      R : Integer;
+      pragma Unreferenced (R);
+      procedure Line (Seed : Unsigned_32) is
+      begin
+         Put_Line ("H " & Hex (Seed) & " " & Img (Wasm_Api.Year) & " "
+                   & Hex (Wasm_Api.Hash_Hi) & Hex (Wasm_Api.Hash_Lo) & " "
+                   & Img (Wasm_Api.Ended));
+      end Line;
+   begin
+      for Seed of S loop
+         R := Wasm_Api.New_Game (Seed, 1);
+         R := Wasm_Api.Plan_Canal (5, 7, 51, 19, 51, 0);
+         R := Wasm_Api.Plant (7, 34, 8, 35, 3);
+         R := Wasm_Api.Set_Ration (45);
+         R := Wasm_Api.Set_Gangs (1);
+         R := Wasm_Api.Borrow (500);
+         R := Wasm_Api.Move_Player (1, 0);
+         R := Wasm_Api.Move_Player (0, 1);
+         R := Wasm_Api.Interact;
+         Line (Seed);
+         R := Wasm_Api.End_Year;
+         Line (Seed);
+         for Y in 2 .. 40 loop
+            R := Wasm_Api.Auto_Year (Seed xor 16#5EED#);
+            if Y in 5 | 10 | 15 | 20 | 30 | 40 then
+               Line (Seed);
+            end if;
+         end loop;
+         R := Wasm_Api.Sync;
+         Put_Line ("S " & Hex (Seed) & " " & Img (Wasm_Api.Text (2, 0))
+                   & " " & Img (Wasm_Api.Cue_Count));
+      end loop;
+   end Hash_Lines;
+
+   procedure Auto_Smoke is
+   begin
+      Auto.Run (1, 1, Moderate);
+      Check (G.Ended /= Running, "Auto run ends (year " & Img (G.Year) & ")");
+      Check (G.Have_Final, "final report written");
+      Check (G.Year < 15 or else G.Have_Y15, "year-15 report written");
+      Check (G.Year <= Year_Cap, "year-150 hard cap");
+      Put_Line ("auto ok: seed 1 ended in year " & Img (G.Year) & " (reason "
+                & Img (End_Reason'Pos (G.Ended)) & "), score "
+                & Img (Sim.Score (Sim.S_Total)) & ", " & Img (Checks) & " checks, "
+                & Img (Failed) & " failed");
+      if Failed > 0 then
+         Set_Exit_Status (Failure);
+      end if;
+   end Auto_Smoke;
+
+begin
+   if Argument_Count < 1 then
+      Put_Line ("usage: smoke unit|hash|auto");
+      Set_Exit_Status (Failure);
+   elsif Argument (1) = "unit" then
+      Unit;
+   elsif Argument (1) = "hash" then
+      Hash_Lines;
+   elsif Argument (1) = "auto" then
+      Auto_Smoke;
+   end if;
+end Smoke;

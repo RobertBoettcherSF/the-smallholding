@@ -1,0 +1,675 @@
+// The Smallholding - page bridge. All simulation is Plain Ada compiled to
+// WebAssembly; this file only calls integer exports, reads the flat state
+// view and draws it (terminal and isometric), and plays sound cues.
+"use strict";
+var W = null, MEM = null, V = null, OFF = [];
+var SIZE = 84;
+var NAMES = [""];
+var LINES = [];
+var ui = { view: "term", layer: "hold", zoom: 2, panX: 0, panY: 0, follow: true,
+  tool: "inspect", pick: null, sel: null, desk: false, mod: 1, auto: false, autoT: 0,
+  sound: false, diag: false, lastErr: "", shownY15: false, shownEnd: false, hover: null,
+  isoZoom: 1, isoOX: 0, isoOY: 0, frameMs: 0 };
+
+var TERR = ["River", "Levee", "Alluvium", "Marsh", "Salt flat", "Steppe"];
+var TIER = ["none", "Primary canal", "Secondary canal", "Tertiary canal", "Field canal", "Drain"];
+var CROP = ["fallow", "Barley", "Emmer", "Millet", "Sesame", "Date palm"];
+var STRUCT = ["", "Brick-lined well", "Shaduf", "Homestead", "Granary", "Brewery", "Sheepfold",
+  "Tablet House", "Foreman's Yard", "Canal Gatehouse", "Council Hall", "Food Dispenser", "Waste Disposal"];
+var SGLYPH = ["", "O", "L", "#", "g", "b", "s", "t", "y", "c", "C", "F", "X"];
+var GOOD = ["Barley (L)", "Emmer (L)", "Millet (L)", "Sesame seed (L)", "Sesame oil (L)", "Wool", "Beer (L)",
+  "Dates (L)", "Garden produce (L)", "Silver"];
+var OFFICE = ["", "Head of Household", "Canal Overseer (gugallu)", "Gang Foreman (ugula)",
+  "Granary Steward", "Scribe (dub-sar)", "City Steward"];
+var WORK = ["Dig canal", "Build", "Fit Head-Gate", "Fit gated distributor", "Fit regulator",
+  "Desilt", "Repair embankment", "Reclaim land"];
+var GATE = ["Shut", "Part", "Open"];
+var REG = ["Pass", "Raise head", "Deflect", "Drain canal"];
+var RIVER = ["Drought", "Low", "Normal", "High", "Destructive"];
+var REL = ["Founder", "Parent of founder", "Married in", "Child", "Grandchild", "Descendant"];
+var CAUSE = ["-", "old age", "illness", "injury at earthworks", "childbirth", "hunger"];
+var EVENT = ["Flood breach", "Drought year", "Silt choke", "Locusts", "Upstream dispute",
+  "Creditor call", "Raid", "Epidemic"];
+var END = ["still running", "no one left to hold the Head of Household",
+  "the household starved for three years running", "debt bondage: the creditors took the holding",
+  "the year-150 cap was reached", "retired as a city-state hub"];
+var ERR = { "-1": "outside the holding", "-2": "a canal must run straight or diagonally", "-3": "that ground is occupied",
+  "-4": "you cannot build in the river", "-5": "that canal must join its parent", "-6": "the water cannot reach that height",
+  "-7": "no room left in the records", "-8": "unknown order", "-9": "that office is not unlocked yet",
+  "-10": "that person cannot take the office", "-11": "the holding has ended", "-12": "not enough grain",
+  "-13": "the creditors refuse more credit", "-14": "that work is not finished", "-15": "it must be next to a canal",
+  "-16": "the wrong canal tier for that", "-17": "already fitted" };
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function area(t) { return t + " tiles = " + (t / 36).toFixed(1) + " iku (" + (t / 648).toFixed(2) + " bur, " + (t / 100).toFixed(2) + " ha)"; }
+function num(n) { return Number(n).toLocaleString("en-GB"); }
+
+// ---- wasm ------------------------------------------------------------
+function text(kind, arg) {
+  var n = W.sh_text(kind, arg || 0);
+  return new TextDecoder().decode(new Uint8Array(MEM.buffer, W.sh_text_ptr(), n));
+}
+function sync() {
+  var n = W.sh_sync();
+  V = new Int32Array(MEM.buffer, W.sh_view_ptr(), n);
+}
+function H(i) { return V[OFF[0] + i]; }
+function T(x, y, w) { return V[OFF[1] + (y * SIZE + x) * 4 + w]; }
+function tile(x, y) {
+  var w0 = T(x, y, 0), w1 = T(x, y, 1), w2 = T(x, y, 2), w3 = T(x, y, 3);
+  return { terr: w0 & 7, elev: (w0 >> 3) & 3, canal: (w0 >> 5) & 7, plot: (w0 >> 8) & 1, crop: (w0 >> 9) & 7,
+    reclaim: (w0 >> 12) & 1, crew: (w0 >> 13) & 1, lifted: (w0 >> 15) & 1, logged: (w0 >> 16) & 1,
+    sown: (w0 >> 18) & 1, compost: (w0 >> 19) & 1, command: (w0 >> 20) & 1,
+    water: w1 & 0xffff, need: w1 >>> 16, sal: w2 & 255, seg: (w2 >> 8) & 255, st: w2 >>> 16,
+    yld: w3 & 0xffff, palm: w3 >>> 16 };
+}
+function seg(s) { var b = OFF[2] + (s - 1) * 20, a = V.subarray(b, b + 20);
+  return { used: a[0], t: a[1], x0: a[2], y0: a[3], x1: a[4], y1: a[5], parent: a[6], done: a[7], gated: a[8], inlet: a[9],
+    dist: a[10], share: a[11], hasReg: a[12], reg: a[13], outlets: a[14], silt: a[15], embank: a[16], flowIn: a[17],
+    delivered: a[18], head: a[19] & 3 }; }
+function nSegs() { return (OFF[3] - OFF[2]) / 20; }
+function struct(s) { var b = OFF[3] + (s - 1) * 10, a = V.subarray(b, b + 10);
+  return { used: a[0], k: a[1], x: a[2], y: a[3], fp: a[4], done: a[5], cond: a[6], fill: a[7], comp: a[8] }; }
+function nStructs() { return (OFF[4] - OFF[3]) / 10; }
+function person(p) { var b = OFF[4] + (p - 1) * 24, a = V.subarray(b, b + 24);
+  return { id: p, st: a[0], name: a[1], female: a[2], age: a[3], health: a[4], rel: a[5], blood: a[6], house: a[7],
+    spouse: a[8], married: a[9], office: a[10], loc: a[11], locRef: a[12], earnedYr: a[13], earned: a[14], spentYr: a[15],
+    spent: a[16], heir: a[17], cause: a[18], died: a[19], gen: a[20], literate: a[21], outSpouse: a[22],
+    outHouse: a[23] & 0xffff, head: a[23] >>> 16 }; }
+function nPeople() { return (OFF[5] - OFF[4]) / 24; }
+function house(h) { var b = OFF[5] + (h - 1) * 4; return { used: V[b], name: V[b + 1], emblem: V[b + 2], founded: V[b + 3] }; }
+function nHouses() { return (OFF[6] - OFF[5]) / 4; }
+function office(o) { var b = OFF[6] + (o - 1) * 10, a = V.subarray(b, b + 10);
+  return { unlocked: a[0], holder: a[1], who: a[2], hiredName: a[3], hiredF: a[4], skill: a[5], loyalty: a[6], plan: a[7],
+    years: a[8], built: a[9] }; }
+function rep(l) { return V[OFF[7] + l]; }
+function store(k) { return V[OFF[8] + k]; }
+function work(w) { var b = OFF[9] + (w - 1) * 10, a = V.subarray(b, b + 10);
+  return { used: a[0], k: a[1], ref: a[2], left: a[3], total: a[4], plan: a[5], ok: a[6],
+    x0: a[7] & 255, y0: a[7] >> 8, x1: a[8] & 255, y1: a[8] >> 8 }; }
+function nWorks() { return (OFF[10] - OFF[9]) / 10; }
+function score(k) { return V[OFF[11] + k]; }
+function nm(i) { return NAMES[i] || "?"; }
+function pname(p) { return p > 0 ? nm(person(p).name) : "-"; }
+
+function act(label, r) {
+  if (r < 0) { ui.lastErr = label + ": " + (ERR[r] || ("error " + r)); say(ui.lastErr, true); }
+  else if (label) say(label + (r > 0 ? " (no. " + r + ")" : ""));
+  refresh();
+  return r;
+}
+function say(s, bad) {
+  var m = $("msg"); var d = document.createElement("div");
+  d.textContent = "Year " + W.sh_year() + ": " + s; if (bad) d.className = "err";
+  m.insertBefore(d, m.firstChild); while (m.childNodes.length > 8) m.removeChild(m.lastChild);
+}
+
+// ---- glyphs ----------------------------------------------------------
+var special = {};
+function buildSpecial() {
+  special = {};
+  for (var s = 1; s <= nSegs(); s++) {
+    var g = seg(s); if (!g.used) continue;
+    var k = g.x0 + "," + g.y0;
+    if (g.gated) special[k] = g.t === 1 ? "H" : "G";
+    else if (g.dist === 1) special[k] = "G";
+    if (g.hasReg) {
+      var dx = Math.sign(g.x1 - g.x0), dy = Math.sign(g.y1 - g.y0);
+      special[(g.x0 + dx) + "," + (g.y0 + dy)] = "R";
+    }
+  }
+  ui.pending = {};
+  for (var w = 1; w <= nWorks(); w++) {
+    var o = work(w); if (!o.used) continue;
+    for (var x = Math.min(o.x0, o.x1); x <= Math.max(o.x0, o.x1); x++)
+      for (var y = Math.min(o.y0, o.y1); y <= Math.max(o.y0, o.y1); y++) ui.pending[x + "," + y] = 1;
+  }
+}
+function waterCol(t) {
+  if (!t.need) return null;
+  var f = Math.min(1, t.water / t.need);
+  return f >= 0.8 ? "#7fd36a" : f >= 0.4 ? "#c9c35a" : "#c98a4a";
+}
+function glyph(x, y) {
+  var px = H(26), py = H(27);
+  if (x === px && y === py) return ["@", "#ffe15a", "#3b2f00"];
+  var t = tile(x, y), k = x + "," + y, bg = null;
+  var canalLayer = ui.layer === "canal";
+  if (canalLayer && ui.pending[k]) bg = "#3a1840";
+  if (t.st) { var s = struct(t.st); return [SGLYPH[s.k] || "#", s.done ? (s.k === 11 ? "#ffb347" : s.k === 12 ? "#b07cff" : s.k <= 2 ? "#6fc3ff" : "#e0c08a") : "#7a6a55", bg]; }
+  if (special[k]) return [special[k], special[k] === "H" ? "#ff6a5a" : special[k] === "R" ? "#ff9e3d" : "#ffd36a", bg];
+  if (t.canal) {
+    var sg = seg(t.seg), ch;
+    if (t.canal === 1) ch = "=";
+    else if (t.canal === 5) ch = "_";
+    else ch = (sg.x0 === sg.x1) ? "|" : (sg.y0 === sg.y1 ? "-" : ((sg.x1 - sg.x0) * (sg.y1 - sg.y0) > 0 ? "\\" : "/"));
+    var col = !sg.done ? "#5d6670" : canalLayer ? (sg.silt >= 60 ? "#ff5a4a" : sg.silt >= 30 ? "#ffb040" : "#4fe3ff") : (t.canal === 5 ? "#6b8fa8" : t.canal === 1 ? "#3fa9ff" : "#58c4ff");
+    return [ch, col, bg];
+  }
+  if (t.terr === 0) return ["~", "#2f7fe0", "#071a33"];
+  if (t.crew && canalLayer) return ["c", "#ff7ad9", bg];
+  if (t.plot) {
+    var wc = waterCol(t);
+    if (t.crop === 5) return ["T", t.palm >= 4 ? "#4fbf5a" : "#8bd17a", bg];
+    if (t.crop === 4) return ["%", canalLayer ? (wc || "#a58b5a") : "#e3c26a", bg];
+    if (t.crop) return ['"', canalLayer ? (wc || "#a58b5a") : (t.sown ? (wc || "#9ccc5a") : "#a5a05a"), bg];
+    return ["\u00b7", "#9a7f55", bg];
+  }
+  if (t.reclaim) return ["+", "#c9a36a", bg];
+  if (t.terr === 3) return [",", "#4f9f8f", bg];
+  if (t.terr === 4) return [":", "#d8d2c0", bg];
+  if (t.terr === 5) return [".", "#8a7d5e", bg];
+  if (t.terr === 1) return ["^", "#9f8a62", bg];
+  return [".", "#6f6a4a", bg];
+}
+
+// ---- terminal view ---------------------------------------------------
+var FONTS = [9, 11, 13, 15, 18, 22, 26];
+function termDims() {
+  var fs = FONTS[ui.zoom], wrap = $("mapwrap");
+  var cw = fs * 0.602, chh = fs * 1.15;
+  return { fs: fs, cw: cw, ch: chh, cols: Math.max(10, Math.floor((wrap.clientWidth - 12) / cw)),
+    rows: Math.max(6, Math.floor((wrap.clientHeight - 12) / chh)) };
+}
+function drawTerm() {
+  var d = termDims(), el = $("term");
+  el.style.fontSize = d.fs + "px";
+  var cols = Math.min(d.cols, SIZE), rows = Math.min(d.rows, SIZE);
+  if (ui.follow) { ui.panX = H(26) - (cols >> 1); ui.panY = H(27) - (rows >> 1); }
+  ui.panX = Math.max(0, Math.min(SIZE - cols, ui.panX)); ui.panY = Math.max(0, Math.min(SIZE - rows, ui.panY));
+  ui.termCols = cols; ui.termRows = rows;
+  var out = [];
+  for (var y = ui.panY; y < ui.panY + rows; y++) {
+    var run = "", rc = null, rb = null, line = "";
+    for (var x = ui.panX; x < ui.panX + cols; x++) {
+      var g = glyph(x, y), pick = ui.pick && ui.pick.x === x && ui.pick.y === y, sel = ui.selTile && ui.selTile.x === x && ui.selTile.y === y;
+      var b = pick ? "#7a5a00" : sel ? "#30405a" : g[2];
+      if (g[1] !== rc || b !== rb) {
+        if (run) line += '<span style="color:' + rc + (rb ? ';background:' + rb : '') + '">' + esc(run) + "</span>";
+        run = ""; rc = g[1]; rb = b;
+      }
+      run += g[0];
+    }
+    if (run) line += '<span style="color:' + rc + (rb ? ';background:' + rb : '') + '">' + esc(run) + "</span>";
+    out.push(line);
+  }
+  el.innerHTML = out.join("\n");
+}
+function termTile(ev) {
+  var d = termDims(), r = $("term").getBoundingClientRect();
+  var x = Math.floor((ev.clientX - r.left - 6) / d.cw) + ui.panX, y = Math.floor((ev.clientY - r.top - 6) / d.ch) + ui.panY;
+  return (x >= 0 && y >= 0 && x < SIZE && y < SIZE) ? { x: x, y: y } : null;
+}
+
+// ---- isometric view --------------------------------------------------
+var TCOL = ["#2f6fc0", "#9b8458", "#7d7a45", "#3f7f6f", "#cfc7b0", "#8a7a58"];
+function isoGeom() { var z = ui.isoZoom; return { hw: 8 * z, hh: 4 * z }; }
+function drawIso() {
+  var c = $("iso"), wrap = $("mapwrap"), dpr = window.devicePixelRatio || 1;
+  if (c.width !== wrap.clientWidth * dpr || c.height !== wrap.clientHeight * dpr) {
+    c.width = wrap.clientWidth * dpr; c.height = wrap.clientHeight * dpr;
+  }
+  var g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#0c0a08"; g.fillRect(0, 0, c.width, c.height);
+  var q = isoGeom(), hw = q.hw, hh = q.hh;
+  if (ui.follow) { var px = H(26), py = H(27); ui.isoOX = wrap.clientWidth / 2 - (px - py) * hw; ui.isoOY = wrap.clientHeight / 2 - (px + py) * hh; }
+  var ox = ui.isoOX, oy = ui.isoOY, canalLayer = ui.layer === "canal";
+  for (var s = 0; s < 2 * SIZE - 1; s++) {
+    for (var x = Math.max(0, s - SIZE + 1); x <= Math.min(s, SIZE - 1); x++) {
+      var y = s - x, t = tile(x, y);
+      var sx = Math.round((x - y) * hw + ox), sy = Math.round((x + y) * hh + oy - t.elev * hh * 0.5);
+      if (sx < -2 * hw || sx > c.width / dpr + 2 * hw || sy < -4 * hh || sy > c.height / dpr + 4 * hh) continue;
+      var col = TCOL[t.terr];
+      if (t.plot) col = t.crop === 5 ? "#3f8f3f" : t.crop ? (canalLayer ? (waterCol(t) || "#8a7040") : (t.sown ? "#7fae3f" : "#a39a52")) : "#8f7345";
+      if (t.canal) { var sg = seg(t.seg); col = !sg.done ? "#56606a" : canalLayer ? (sg.silt >= 60 ? "#e0503f" : sg.silt >= 30 ? "#e0a040" : "#3fd0f0") : (t.canal === 5 ? "#5f7f98" : "#3a9ae8"); }
+      if (canalLayer && ui.pending[x + "," + y]) col = "#7a3a8a";
+      g.beginPath(); g.moveTo(sx, sy - hh); g.lineTo(sx + hw, sy); g.lineTo(sx, sy + hh); g.lineTo(sx - hw, sy); g.closePath();
+      g.fillStyle = col; g.fill();
+      if (ui.isoZoom >= 1.5) { g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = 1; g.stroke(); }
+      if (t.crop === 5 && t.plot) { g.fillStyle = "#2f6f2f"; g.fillRect(sx - 1, sy - hh * 2.2, 2, hh * 2); g.beginPath(); g.arc(sx, sy - hh * 2.4, hh * 0.9, 0, 7); g.fill(); }
+      if (t.st) {
+        var st = struct(t.st);
+        if (st.x === x && st.y === y) drawBlock(g, st, sx, sy, hw, hh);
+      }
+      if (special[x + "," + y]) { g.fillStyle = "#ffd36a"; g.font = Math.max(8, hh * 2) + "px monospace"; g.textAlign = "center"; g.fillText(special[x + "," + y], sx, sy + hh * 0.6); }
+      if (x === H(26) && y === H(27)) {
+        g.fillStyle = "#ffe15a"; g.beginPath(); g.arc(sx, sy - hh * 1.6, Math.max(3, hh * 0.9), 0, 7); g.fill();
+        g.fillRect(sx - hh * 0.4, sy - hh * 1.2, hh * 0.8, hh * 1.4);
+      }
+      if ((ui.pick && ui.pick.x === x && ui.pick.y === y) || (ui.hover && ui.hover.x === x && ui.hover.y === y)) {
+        g.strokeStyle = "#ffe15a"; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(sx, sy - hh); g.lineTo(sx + hw, sy); g.lineTo(sx, sy + hh); g.lineTo(sx - hw, sy); g.closePath(); g.stroke();
+      }
+    }
+  }
+}
+function drawBlock(g, st, sx, sy, hw, hh) {
+  var n = st.fp >= 4 ? 2 : 1, h = hh * (st.k === 10 ? 5 : st.k === 3 ? 3.5 : st.k <= 2 ? 1.5 : 2.5);
+  var cx = sx + (n - 1) * 0, cy = sy + (n - 1) * hh, w = hw * n, d = hh * n;
+  var top = st.done ? (st.k === 11 ? "#f0a040" : st.k === 12 ? "#9a6ae0" : st.k <= 2 ? "#5ab0e0" : "#d8b27a") : "#77685a";
+  g.fillStyle = shade(top, 0.75); g.beginPath(); g.moveTo(cx - w, cy); g.lineTo(cx, cy + d); g.lineTo(cx, cy + d - h); g.lineTo(cx - w, cy - h); g.fill();
+  g.fillStyle = shade(top, 0.55); g.beginPath(); g.moveTo(cx + w, cy); g.lineTo(cx, cy + d); g.lineTo(cx, cy + d - h); g.lineTo(cx + w, cy - h); g.fill();
+  g.fillStyle = top; g.beginPath(); g.moveTo(cx, cy - d - h); g.lineTo(cx + w, cy - h); g.lineTo(cx, cy + d - h); g.lineTo(cx - w, cy - h); g.fill();
+  if (st.k === 3) { // coat of arms over the homestead: black dot on a white banner
+    var bx = cx, by = cy - h - d - hh * 3;
+    g.fillStyle = "#3a2a1a"; g.fillRect(bx - 1, by, 2, hh * 3);
+    g.fillStyle = "#fff"; g.beginPath(); g.moveTo(bx + 1, by); g.lineTo(bx + hw * 1.3, by); g.lineTo(bx + hw * 1.3, by + hh * 2.2); g.lineTo(bx + hw * 0.7, by + hh * 1.7); g.lineTo(bx + 1, by + hh * 2.2); g.fill();
+    g.fillStyle = "#000"; g.beginPath(); g.arc(bx + hw * 0.65, by + hh * 0.9, Math.max(1.5, hh * 0.45), 0, 7); g.fill();
+  }
+}
+function shade(hex, f) { var n = parseInt(hex.slice(1), 16); var r = (n >> 16) * f, gg = ((n >> 8) & 255) * f, b = (n & 255) * f; return "rgb(" + (r | 0) + "," + (gg | 0) + "," + (b | 0) + ")"; }
+function isoTile(ev) {
+  var r = $("iso").getBoundingClientRect(), q = isoGeom();
+  var u = (ev.clientX - r.left - ui.isoOX) / q.hw, v = (ev.clientY - r.top - ui.isoOY) / q.hh;
+  var x = Math.round((u + v) / 2), y = Math.round((v - u) / 2);
+  return (x >= 0 && y >= 0 && x < SIZE && y < SIZE) ? { x: x, y: y } : null;
+}
+
+// ---- descriptions ----------------------------------------------------
+function describe(x, y) {
+  if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return "outside the holding";
+  var t = tile(x, y), s = "(" + x + "," + y + ") " + TERR[t.terr] + ", band " + t.elev;
+  if (t.st) { var st = struct(t.st); s += "\n" + STRUCT[st.k] + (st.done ? ", condition " + st.cond + "%" : " (being built)");
+    if (st.k === 12) s += ", fill " + st.fill + (st.comp ? ", composted" : "");
+    if (st.k === 11) s += " - press E to check and dispense rations"; }
+  if (t.canal) { var g = seg(t.seg); s += "\n" + TIER[t.canal] + " no. " + t.seg + (g.done ? ", silt " + g.silt + "%, flow " + g.flowIn : " (planned)"); }
+  if (t.plot) s += "\nPlot: " + CROP[t.crop] + (t.sown ? ", sown" : "") + ", water " + t.water + "/" + t.need + ", salinity " + t.sal + (t.compost ? ", composted" : "") + (t.yld ? ", last yield " + t.yld + " L" : "");
+  else if (t.reclaim) s += "\nBeing reclaimed";
+  s += "\n1 tile = 100 m\u00b2 (1/36 iku)";
+  return s;
+}
+function drawStatus() {
+  var px = H(26), py = H(27), fx = H(28), fy = H(29);
+  $("status").textContent = "Underfoot " + describe(px, py) + "\n\nAhead " + ((fx || fy) ? describe(px + fx, py + fy) : "-");
+}
+function drawHud() {
+  var rc = H(10);
+  $("hud").innerHTML = [
+    "Year <b>" + H(0) + "</b>",
+    "River <b>" + RIVER[rc] + "</b>",
+    "Grain <b>" + num(H(43)) + " L</b>",
+    "Debt <b>" + num(H(7)) + " L</b> <span class=muted>(limit " + num(H(20)) + ", " + H(21) + "%)</span>",
+    "Household <b>" + H(38) + "</b>",
+    '<span title="' + area(H(18)) + '">Irrigated <b>' + H(18) + "</b> tiles (" + (H(18) / 36).toFixed(1) + " iku)</span>",
+    '<span title="' + area(H(19)) + '">Planted <b>' + H(19) + "</b></span>",
+    "Gangs <b>" + H(5) + "/" + H(4) + "</b>",
+    "Ration <b>" + H(3) + " L/month</b>",
+    "Works <b>" + H(36) + "</b>",
+    "Score <b>" + num(H(23)) + "</b>",
+    H(1) ? "<b class=err>Ended: " + END[H(1)] + "</b>" : ""
+  ].join(" \u00b7 ");
+}
+
+// ---- tools and selection ---------------------------------------------
+function toolOpts() {
+  var t = ui.tool, o = $("toolOpts"), h = "";
+  if (t === "canal") { h = '<select id="optTier">' + [1, 2, 3, 4, 5].map(function (i) { return '<option value="' + i + '"' + (i === 3 ? " selected" : "") + ">" + TIER[i] + "</option>"; }).join("") + "</select>"; }
+  if (t === "build") { h = '<select id="optKind">' + [1, 2, 11, 12, 4, 5, 6, 7, 8, 9, 10, 3].map(function (i) { return '<option value="' + i + '">' + STRUCT[i] + "</option>"; }).join("") + "</select>"; }
+  if (t === "plant") { h = '<select id="optCrop">' + [1, 2, 3, 4, 5, 0].map(function (i) { return '<option value="' + i + '">' + CROP[i] + "</option>"; }).join("") + "</select>"; }
+  o.innerHTML = h;
+  $("toolHint").textContent = { inspect: "Click a tile to inspect it; canals and buildings get controls below.",
+    canal: "Click the start tile (on its parent canal or at the river), then the end tile.", build: "Click the tile for the building.",
+    reclaim: "Click two corners of the land to reclaim.", plant: "Click two corners of the plots to plant." }[t];
+  ui.pick = null;
+}
+function clickTile(p) {
+  if (!p) return;
+  var t = ui.tool;
+  if (t === "inspect") { ui.selTile = p; ui.sel = null; var ti = tile(p.x, p.y); if (ti.seg) ui.sel = { seg: ti.seg }; else if (ti.st) ui.sel = { st: ti.st }; refresh(); return; }
+  if (t === "build") { act("Building planned: " + STRUCT[+$("optKind").value], W.sh_place(+$("optKind").value, p.x, p.y)); return; }
+  if (!ui.pick) { ui.pick = p; say("First corner set at (" + p.x + "," + p.y + ")"); refresh(); return; }
+  var a = ui.pick; ui.pick = null;
+  if (t === "canal") { var par = tile(a.x, a.y).seg || 0; act(TIER[+$("optTier").value] + " planned", W.sh_plan_canal(+$("optTier").value, a.x, a.y, p.x, p.y, par)); }
+  if (t === "reclaim") act("Reclamation planned", W.sh_reclaim(a.x, a.y, p.x, p.y));
+  if (t === "plant") act(CROP[+$("optCrop").value] + " set for the plots", W.sh_plant(a.x, a.y, p.x, p.y, +$("optCrop").value));
+}
+function btn(label, fn, dis) { return '<button data-fn="' + fn + '"' + (dis ? " disabled" : "") + ">" + label + "</button>"; }
+function segControls(s) {
+  var g = seg(s), h = "<b>" + TIER[g.t] + " no. " + s + "</b> (" + g.x0 + "," + g.y0 + ")\u2192(" + g.x1 + "," + g.y1 + ")" + (g.done ? "" : " <span class=muted>planned</span>") +
+    "<br>Silt " + g.silt + "% \u00b7 embankment " + g.embank + "% \u00b7 flow in " + g.flowIn + " \u00b7 delivered " + g.delivered;
+  h += '<div class="row">Head-Gate: ' + (g.gated ? [0, 1, 2].map(function (v) { return btn(GATE[v] + (g.inlet === v ? " \u2713" : ""), "inlet:" + s + ":" + v); }).join("") : btn("Fit Head-Gate", "fit:" + s + ":2")) + "</div>";
+  h += '<div class="row">Outlets: ' + [0, 1, 2].map(function (v) { return btn(GATE[v] + (g.outlets === v ? " \u2713" : ""), "outl:" + s + ":" + v); }).join("") + "</div>";
+  h += '<div class="row">Regulator: ' + (g.hasReg ? [0, 1, 2, 3].map(function (v) { return btn(REG[v] + (g.reg === v ? " \u2713" : ""), "reg:" + s + ":" + v); }).join("") : btn("Fit regulator", "fit:" + s + ":4")) + "</div>";
+  h += '<div class="row">' + (g.dist === 1 ? "Gated distributor, share <input id=shareIn size=3 value=" + g.share + "> % " + btn("Set", "share:" + s) : btn("Fit gated distributor", "fit:" + s + ":3")) + "</div>";
+  h += '<div class="row">' + btn("Desilt", "desilt:" + s) + btn("Repair", "repair:" + s) + btn("Reclaim along", "along:" + s) + "</div>";
+  return h;
+}
+function dispenserPanel() {
+  var y = H(0), done = H(32) === y;
+  return "<b>Food Dispenser</b><br>Ration for crews: <b>" + H(3) + " L/month</b> (ideal 40)" +
+    '<div class="row"><input type="range" min="20" max="60" value="' + H(3) + '" data-range="ration"> </div>' +
+    "Household need " + num(H(22)) + " L a year \u00b7 grain " + num(H(43)) + " L<br>" +
+    (done ? "Rations already dispensed this year." : btn("Dispense rations (5 L each)", "dispense"));
+}
+function drawSelection() {
+  var el = $("selection"), s = ui.sel;
+  if (!s) { el.innerHTML = '<span class="muted">Click a canal, building or plot with the Inspect tool, or press E beside a station.</span>'; return; }
+  if (s.seg) el.innerHTML = segControls(s.seg);
+  else if (s.disp) el.innerHTML = dispenserPanel();
+  else if (s.st) { var st = struct(s.st); el.innerHTML = st.k === 11 ? dispenserPanel() : "<b>" + STRUCT[st.k] + "</b> at (" + st.x + "," + st.y + ")<br>" + (st.done ? "Condition " + st.cond + "%" : "Being built") + (st.k === 12 ? "<br>Fill " + st.fill + " \u00b7 composted " + st.comp + "<br>Walk the @ here and press E to compost it." : ""); }
+}
+function runFn(f) {
+  var a = f.split(":"), s = +a[1], v = +a[2];
+  switch (a[0]) {
+    case "inlet": act("Head-Gate " + GATE[v], W.sh_set_inlet(s, v)); break;
+    case "outl": act("Outlets " + GATE[v], W.sh_set_outlets(s, v)); break;
+    case "reg": act("Regulator: " + REG[v], W.sh_set_regulator(s, v)); break;
+    case "fit": act(WORK[v] + " ordered", W.sh_fit(s, v)); break;
+    case "share": act("Share set", W.sh_set_share(s, +$("shareIn").value)); break;
+    case "desilt": act("Desilting ordered", W.sh_desilt(s)); break;
+    case "repair": act("Repair ordered", W.sh_repair(s)); break;
+    case "along": act("Reclamation along the canal ordered", W.sh_reclaim_along(s)); break;
+    case "dispense": act("Rations dispensed", W.sh_dispense()); break;
+    case "cancel": act("Work cancelled", W.sh_cancel_work(s)); break;
+    case "appoint": var sel = $("appointSel"); act(OFFICE[s] + " appointed", W.sh_appoint(s, +sel.value)); break;
+    case "dismiss": act(OFFICE[s] + " dismissed", W.sh_dismiss(s)); break;
+    case "borrow": act("Borrowed", W.sh_borrow(+$("credIn").value)); break;
+    case "repay": act("Repaid", W.sh_repay(+$("credIn").value)); break;
+    case "retire": act("Retired as a city-state hub", W.sh_retire()); checkEnd(); break;
+    case "mod": ui.mod = s; drawDesk(); break;
+    case "selseg": ui.sel = { seg: s }; refresh(); break;
+    case "download": download(); break;
+    case "summ": showReport("Performance reports", text(1)); break;
+  }
+}
+function onRange(name, val) {
+  if (name === "ration") act("Ration " + val + " L/month", W.sh_set_ration(+val));
+  if (name === "gangs") act("Gangs wanted: " + val, W.sh_set_gangs(+val));
+  if (name === "share") act("Work share " + val + "%", W.sh_set_work_share(+val));
+}
+
+// ---- the Clay-Tablet Desk (all six offices in one place) --------------
+var MODS = [[1, "Head of Household"], [2, "Canal Overseer \u00b7 gugallu"], [3, "Gang Foreman \u00b7 ugula"], [4, "Granary Steward"],
+  [5, "Scribe \u00b7 dub-sar"], [6, "City Steward"], [7, "Family Ledger"]];
+function openDesk(m) { ui.desk = true; if (m) ui.mod = m; $("deskOv").classList.add("open"); drawDesk(); }
+function closeDesk() { ui.desk = false; $("deskOv").classList.remove("open"); }
+function coat(size) {
+  return '<svg width="' + size + '" height="' + (size * 1.25) + '" viewBox="0 0 40 50" aria-label="Coat of arms: black dot on a white banner">' +
+    '<path d="M4 2 H36 V40 L20 48 L4 40 Z" fill="#fff" stroke="#8a6a3a" stroke-width="2"/><circle cx="20" cy="22" r="7" fill="#000"/></svg>';
+}
+function holderLine(o) {
+  var f = office(o);
+  if (!f.unlocked) return '<p class="muted">Locked. This office unlocks as the holding grows.</p>';
+  var who = f.holder === 0 ? "vacant" : f.holder === 1 ? pname(f.who) + " (family)" : nm(f.hiredName) + " (hired)";
+  var h = "<p>Holder: <b>" + esc(who) + "</b>" + (f.holder ? " \u00b7 skill " + f.skill + " \u00b7 loyalty " + f.loyalty + " \u00b7 planning " + f.plan + " \u00b7 " + f.years + " years" : "") + " \u00b7 buildings " + f.built + "</p>";
+  if (o > 1) {
+    var opts = '<option value="0">Hire an outsider</option>';
+    for (var p = 1; p <= nPeople(); p++) { var r = person(p); if (r.st === 1 && r.loc === 0 && r.age >= 14 && !r.head) opts += '<option value="' + p + '">' + esc(nm(r.name)) + ", " + r.age + (r.office ? " (" + OFFICE[r.office] + ")" : "") + "</option>"; }
+    h += '<div class="row"><select id="appointSel">' + opts + "</select>" + btn("Appoint", "appoint:" + o) + btn("Dismiss", "dismiss:" + o, !f.holder) + '<span class="muted">hired holders cost ' + H(34) + " L a year plus oil and wool</span></div>";
+  }
+  return h;
+}
+function drawDesk() {
+  if (!ui.desk) return;
+  $("deskNav").innerHTML = MODS.map(function (m) { return '<button data-fn="mod:' + m[0] + '" class="' + (ui.mod === m[0] ? "on" : "") + '"><kbd>' + m[0] + "</kbd> " + m[1] + "</button>"; }).join("");
+  var m = ui.mod, h = "<h3>" + MODS[m - 1][1] + "</h3>";
+  if (m <= 6) h += holderLine(m);
+  if (m === 1) {
+    h += '<div class="row">' + coat(44) + "<div>House of <b>" + esc(nm(house(1).name)) + "</b><br><span class=muted>Coat of arms: a black dot on a white banner</span></div></div>";
+    h += "<h4>Ration for crews</h4><div class=row><input type=range min=20 max=60 value=" + H(3) + ' data-range="ration"><b>' + H(3) + " L/month</b> <span class=muted>(20 lower limit, 60 upper, 40 ideal; efficiency " + H(47) + "%)</span></div>";
+    h += "<p>Household food need " + num(H(22)) + " L a year \u00b7 family labour " + H(15) + " points \u00b7 living at home " + H(38) + "</p>";
+    h += "<p>" + btn("Open the Family Ledger", "mod:7") + " " + btn("Retire as a city-state hub", "retire", !H(2)) + "</p>";
+  }
+  if (m === 2) {
+    h += "<p>River this year: <b>" + RIVER[H(10)] + "</b> (stage band " + H(11) + ") \u00b7 upstream dispute " + H(35) + "% \u00b7 planning " + H(14) + "/" + H(13) + "</p>";
+    h += "<table><tr><th>No.</th><th>Tier</th><th>From\u2192to</th><th>State</th><th>Silt</th><th>Flow in</th><th>Delivered</th><th>Gate</th><th>Reg.</th></tr>";
+    for (var s = 1; s <= nSegs(); s++) { var g = seg(s); if (!g.used) continue;
+      h += '<tr class="' + (ui.sel && ui.sel.seg === s ? "sel" : "") + '"><td>' + btn(s, "selseg:" + s) + "</td><td>" + TIER[g.t] + "</td><td>" + g.x0 + "," + g.y0 + "\u2192" + g.x1 + "," + g.y1 + "</td><td>" + (g.done ? "dug" : "planned") + "</td><td>" + g.silt + "%</td><td>" + g.flowIn + "</td><td>" + g.delivered + "</td><td>" + (g.gated ? GATE[g.inlet] : "-") + "</td><td>" + (g.hasReg ? REG[g.reg] : "-") + "</td></tr>"; }
+    h += "</table>";
+    if (ui.sel && ui.sel.seg) h += "<h4>Selected canal</h4>" + segControls(ui.sel.seg);
+  }
+  if (m === 3) {
+    h += "<h4>Gangs</h4><div class=row><input type=range min=0 max=" + H(24) + " value=" + H(4) + ' data-range="gangs"><b>' + H(4) + " wanted</b>, " + H(5) + " paid \u00b7 one gang costs " + num(H(33)) + " L a season (" + H(4) + " \u00d7 10 workers)</div>";
+    h += "<h4>Work share</h4><div class=row><input type=range min=0 max=100 value=" + H(6) + ' data-range="share"><b>' + H(6) + "%</b> of labour to the works \u00b7 works " + H(16) + " gang points, fields " + H(17) + " points</div>";
+    h += "<h4>Works</h4><table><tr><th>No.</th><th>Work</th><th>Where</th><th>Done</th><th>Approved</th><th></th></tr>";
+    for (var w = 1; w <= nWorks(); w++) { var o = work(w); if (!o.used) continue;
+      h += "<tr><td>" + w + "</td><td>" + WORK[o.k] + (o.k === 1 ? ": " + STRUCT[struct(o.ref).k] : "") + "</td><td>" + o.x0 + "," + o.y0 + "</td><td>" + (o.total ? Math.round(100 * (o.total - o.left) / o.total) : 0) + "%</td><td>" + (o.ok ? "yes" : "awaiting planning") + "</td><td>" + btn("Cancel", "cancel:" + w) + "</td></tr>"; }
+    h += "</table>";
+  }
+  if (m === 4) {
+    h += "<h4>Stores</h4><table>" + GOOD.map(function (g, i) { return "<tr><td>" + g + "</td><td>" + num(store(i)) + "</td></tr>"; }).join("") + "</table>";
+    h += "<h4>Credit</h4><p>Debt " + num(H(7)) + " L \u00b7 limit " + num(H(20)) + " L \u00b7 interest " + H(21) + "% a year</p><div class=row><input id=credIn size=6 value=500> L " + btn("Borrow", "borrow") + btn("Repay", "repay") + "</div>";
+    h += "<h4>Food Dispenser and waste pits</h4>" + dispenserPanel() + "<p>Waste produced: " + H(37) + " units a year.</p><table><tr><th>Pit</th><th>Fill</th><th>Composted</th></tr>";
+    for (var k = 1; k <= nStructs(); k++) { var st = struct(k); if (st.used && st.k === 12) h += "<tr><td>(" + st.x + "," + st.y + ")</td><td>" + st.fill + "</td><td>" + st.comp + "</td></tr>"; }
+    h += "</table>";
+  }
+  if (m === 5) {
+    h += "<p>" + btn("Performance reports", "summ") + " " + btn("Download the full report", "download") + "</p><h4>Last annual report</h4><pre class=rep>" + esc(text(0)) + "</pre>";
+    h += "<h4>Chronicle</h4><table>";
+    var n = H(42);
+    for (var c = n; c >= Math.max(1, n - 60); c--) { var b = OFF[10] + (c - 1) * 4; h += "<tr><td>" + V[b] + "</td><td>" + esc(chron(V[b + 1], V[b + 2], V[b + 3])) + "</td></tr>"; }
+    h += "</table>";
+  }
+  if (m === 6) {
+    var filled = 0; for (var q = 1; q <= 6; q++) if (office(q).holder) filled++;
+    var hall = 0; for (var k2 = 1; k2 <= nStructs(); k2++) { var s2 = struct(k2); if (s2.used && s2.done && s2.k === 10) hall = 1; }
+    h += "<h4>Towards a city-state hub</h4><table>" +
+      "<tr><td>Irrigated land</td><td>" + H(18) + " / 800 tiles (" + (H(18) / 36).toFixed(1) + " / 22.2 iku)</td></tr>" +
+      "<tr><td>Offices filled</td><td>" + filled + " / 6</td></tr><tr><td>Council Hall</td><td>" + (hall ? "built" : "not built") + "</td></tr>" +
+      "<tr><td>Grain in store</td><td>" + num(H(43)) + " / 15,000 L</td></tr></table>" +
+      (H(2) ? "<p><b>Hub reached in year " + H(2) + ".</b> You may retire or carry on. " + btn("Retire as a city-state hub", "retire") + "</p>" : "");
+    var SN = ["Years survived (x10)", "Generations (x50)", "Irrigated area (20 per ha)", "Canals by tier", "Offices established (x40)", "People born (x10)", "Marriages (x10)", "Peak grain store (per 100 L)", "Debt outstanding (per 100 L)", "City-state hub", "Total"];
+    h += "<h4>Score</h4><table>" + SN.map(function (n2, i) { return "<tr><td>" + n2 + "</td><td>" + num(score(i)) + "</td></tr>"; }).join("") + "</table>";
+  }
+  if (m === 7) {
+    h += '<div class="row">' + coat(56) + "<div><b>Family Ledger</b><br>House of " + esc(nm(house(1).name)) + " \u00b7 black dot on a white banner<br><span class=muted>What each member earned and spent, whom they married, and where they live now.</span></div></div>";
+    h += "<table><tr><th>Name</th><th>Age</th><th>Relation</th><th>Married</th><th>Living where</th><th>Office</th><th>Earned (yr/life)</th><th>Spent (yr/life)</th><th>Heir</th></tr>";
+    for (var p = 1; p <= nPeople(); p++) { var r = person(p); if (!r.st) continue;
+      var where = r.st === 3 ? "ancestor, died " + r.died + " of " + CAUSE[r.cause] : r.st === 2 ? "married out" + (r.outHouse ? " to the House of " + nm(house(r.outHouse).name) : "") : r.locRef ? "at the " + STRUCT[r.loc === 1 ? (struct(r.locRef).k || 3) : 3] : "Homestead";
+      var spouse = r.st === 2 ? nm(r.outSpouse) : r.spouse ? pname(r.spouse) : "-";
+      h += "<tr" + (r.head ? ' class="sel"' : "") + "><td>" + esc(nm(r.name)) + (r.female ? " (F)" : " (M)") + (r.head ? " \u2605" : "") + "</td><td>" + (r.st === 3 ? "\u2020" + r.age : r.age) + "</td><td>" + REL[r.rel] + ", gen " + r.gen + "</td><td>" + esc(spouse) + (r.married ? " (" + r.married + ")" : "") + "</td><td>" + esc(where) + "</td><td>" + (r.office ? OFFICE[r.office] : "-") + "</td><td>" + num(r.earnedYr) + " / " + num(r.earned) + "</td><td>" + num(r.spentYr) + " / " + num(r.spent) + "</td><td>" + (r.heir || "") + "</td></tr>"; }
+    h += "</table><h4>Houses</h4><p>" ;
+    for (var hh = 1; hh <= nHouses(); hh++) { var ho = house(hh); if (ho.used) h += esc(nm(ho.name)) + " (" + ho.founded + ")" + (hh === 1 ? " \u2014 ours" : "") + " \u00b7 "; }
+    h += "</p>";
+  }
+  $("deskMod").innerHTML = h;
+}
+function chron(k, a, b) {
+  switch (k) {
+    case 0: return "Birth of " + pname(a) + ", child of " + pname(b);
+    case 1: return pname(a) + " married " + pname(b);
+    case 2: return pname(a) + " married out" + (b ? " into the House of " + nm(house(b).name) : "");
+    case 3: return pname(a) + " died of " + CAUSE[b];
+    case 4: return pname(a) + " became Head of Household";
+    case 5: return pname(b) + " took the office of " + OFFICE[a];
+    case 6: return EVENT[a] + (b ? " (" + b + ")" : "");
+    case 7: return "The holding became a city-state hub";
+    case 8: return "Office unlocked: " + OFFICE[a];
+    case 9: return "End of the run: " + END[a];
+    case 10: return (a ? pname(a) : "A hired holder") + " left the office of " + OFFICE[b];
+  }
+  return "?";
+}
+
+// ---- reports ---------------------------------------------------------
+function showReport(title, body) { $("repTitle").textContent = title; $("repText").textContent = body; $("repOv").classList.add("open"); }
+function closeReport() { $("repOv").classList.remove("open"); }
+function download() {
+  var blob = new Blob([text(2)], { type: "text/plain" }), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "smallholding-seed" + H(45) + "-year" + H(0) + ".txt"; a.click();
+}
+function checkEnd() {
+  sync();
+  if (H(40) && !ui.shownY15) { ui.shownY15 = true; stopAuto(true); showReport("First performance report (year 15)", text(1)); return true; }
+  if (H(1) && !ui.shownEnd) { ui.shownEnd = true; stopAuto(); showReport("The holding has ended: " + END[H(1)], text(1) + "\n\n" + text(2)); return true; }
+  return false;
+}
+function endYear() {
+  if (H(1)) { say("The holding has ended.", true); return; }
+  var r = W.sh_end_year(); act("", r);
+  if (!checkEnd()) showReport("Annual report", text(0));
+}
+function stopAuto(pause) { if (!pause) ui.auto = false; clearInterval(ui.autoT); ui.autoT = 0; ui.autoPaused = !!pause; $("bAuto").innerHTML = "Auto: " + (ui.auto ? (pause ? "paused" : "on") : "off") + " <kbd>⇧A</kbd>"; $("bAuto").classList.toggle("on", ui.auto); }
+function startAuto() {
+  ui.auto = true; ui.autoPaused = false; $("bAuto").innerHTML = "Auto: on <kbd>⇧A</kbd>"; $("bAuto").classList.add("on");
+  clearInterval(ui.autoT);
+  ui.autoT = setInterval(function () {
+    if (H(1)) { checkEnd(); stopAuto(); return; }
+    W.sh_auto_year(((+$("seed").value | 0) ^ 0x5EED) >>> 0);
+    refresh(); checkEnd();
+  }, 220);
+}
+
+// ---- sound: a thin Web Audio synth for the Ada cue queue --------------
+var AC = null, NOISE = null;
+function audio() {
+  if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)();
+    NOISE = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); var d = NOISE.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  return AC;
+}
+function tone(f, dur, type, vol, f2, delay) {
+  var a = audio(), t0 = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
+  o.type = type || "sine"; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol || 0.15, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+}
+function noise(dur, freq, vol, q) {
+  var a = audio(), s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(), t0 = a.currentTime;
+  s.buffer = NOISE; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q || 1;
+  g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  s.connect(f).connect(g).connect(a.destination); s.start(t0); s.stop(t0 + dur);
+}
+var CUES = [
+  function () { tone(220, 0.12, "square", 0.06, 110); noise(0.15, 800, 0.08); },        // gate
+  function () { noise(0.6, 500, 0.06, 0.7); },                                           // water
+  function () { noise(0.08, 200, 0.18, 2); noise(0.08, 160, 0.12, 2); },                 // dig
+  function () { tone(523, 0.18, "triangle", 0.12); tone(659, 0.18, "triangle", 0.12, 0, 0.12); tone(784, 0.3, "triangle", 0.12, 0, 0.24); }, // harvest
+  function () { tone(196, 0.5, "sine", 0.14); tone(294, 0.6, "sine", 0.1, 0, 0.15); },    // year advance
+  function () { tone(880, 0.12, "square", 0.08); tone(660, 0.18, "square", 0.08, 0, 0.14); }, // alert
+  function () { tone(988, 0.2, "sine", 0.08, 1318); },                                   // birth
+  function () { tone(220, 0.8, "sine", 0.1, 147); },                                     // death
+  function () { noise(0.06, 1200, 0.1, 3); tone(330, 0.1, "square", 0.04, 0, 0.05); },   // build
+  function () { noise(0.03, 300, 0.025, 1); },                                           // step
+  function () { tone(440, 0.08, "triangle", 0.1); tone(554, 0.12, "triangle", 0.1, 0, 0.08); }, // dispense
+  function () { noise(0.25, 250, 0.1, 0.8); }                                            // compost
+];
+function playCues() {
+  var n = W.sh_cue_count(), seen = {};
+  ui.cueN = n;
+  if (ui.sound && n) { for (var i = 1; i <= n; i++) { var c = W.sh_cue(i); if (!seen[c] && CUES[c]) { seen[c] = 1; try { CUES[c](); } catch (e) { } } } }
+  W.sh_cue_clear();
+}
+
+// ---- frame -----------------------------------------------------------
+function refresh() {
+  var t0 = performance.now();
+  sync(); buildSpecial();
+  if (ui.view === "term") drawTerm(); else drawIso();
+  drawHud(); drawStatus(); drawSelection(); drawDesk(); playCues();
+  ui.frameMs = performance.now() - t0;
+  if (ui.diag) drawDiag();
+}
+function drawDiag() {
+  var hx = function (v) { return (v >>> 0).toString(16).padStart(8, "0"); };
+  $("diag").textContent = "F9 diagnostics\nseed " + H(45) + "  band " + H(25) + "  year " + H(0) + "  ended " + H(1) +
+    "\nstate hash " + hx(W.sh_hash_hi()) + hx(W.sh_hash_lo()) + "\nactions " + H(46) + "  segments " + H(39) + "  works " + H(36) +
+    "\nview " + V.length + " ints  frame " + ui.frameMs.toFixed(1) + " ms  cues " + (ui.cueN || 0) +
+    "\n@ " + H(26) + "," + H(27) + " facing " + H(28) + "," + H(29) + "  last act " + H(30) + "/" + H(31) +
+    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\nlast error: " + (ui.lastErr || "-");
+}
+var IMSG = ["Nothing here to use.", "Food Dispenser", "Waste composted", "The waste pit is empty.", "Well", "Gate turned", "Building", "Plot", "Canal", "The river."];
+function interact() {
+  var r = W.sh_interact ? 0 : W.interact(); sync();
+  var amt = H(31), m = IMSG[r] || "";
+  if (r === 1) { ui.sel = { disp: 1 }; m = "Food Dispenser: check and dispense rations."; }
+  if (r === 2) m = "Composted " + amt + " units of waste; nearby plots gain fertility.";
+  if (r === 4) m = "Brick-lined well: lifts " + amt + " units a season.";
+  if (r === 5) m = "Head-Gate turned to " + GATE[amt] + ".";
+  if (r === 6) m = "Building in " + amt + "% condition.";
+  if (r === 7) m = "Plot, salinity " + amt + ".";
+  if (r === 8) m = "Canal, silt " + amt + "%.";
+  say(m); refresh();
+}
+function move(dx, dy) { var r = W.move_player(dx, dy); ui.follow = true; if (r < 0 && r !== -1) say(ERR[r] || "blocked", true); refresh(); }
+
+function newGame() {
+  stopAuto(); ui.shownY15 = false; ui.shownEnd = false; ui.sel = null; ui.pick = null; ui.follow = true;
+  W.sh_new((+$("seed").value | 0) >>> 0, +$("band").value); W.sh_cue_clear();
+  refresh(); say("A new holding on the river bank. The @ stands by the homestead.");
+}
+
+// ---- input -----------------------------------------------------------
+var KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
+  k: [0, -1], j: [0, 1], h: [-1, 0], l: [1, 0], y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1] };
+function onKey(e) {
+  var tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" && e.target.type !== "range" || tag === "select") { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.key === "F9") { ui.diag = !ui.diag; $("diag").style.display = ui.diag ? "block" : "none"; refresh(); e.preventDefault(); return; }
+  if (e.key === "Escape") { if ($("repOv").classList.contains("open")) { closeReport(); if (ui.auto && ui.autoPaused) startAuto(); } else if (ui.desk) closeDesk(); else ui.pick = null; e.preventDefault(); return; }
+  if (e.key === "Tab" || e.key === "o" || e.key === "O") { ui.desk ? closeDesk() : openDesk(); e.preventDefault(); return; }
+  if (ui.desk && e.key >= "1" && e.key <= "7") { ui.mod = +e.key; drawDesk(); return; }
+  if (e.shiftKey && KEYS[e.key] && e.key.indexOf("Arrow") === 0) { var p = KEYS[e.key]; ui.follow = false;
+    if (ui.view === "term") { ui.panX += p[0] * 4; ui.panY += p[1] * 4; } else { ui.isoOX -= p[0] * 60; ui.isoOY -= p[1] * 60; } refresh(); e.preventDefault(); return; }
+  var key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (e.key === "L") { openDesk(7); return; }
+  if (key === "e" || key === " ") { interact(); e.preventDefault(); return; }
+  if (key === "v" && !e.ctrlKey) { toggleView(); return; }
+  if (key === "m") { toggleLayer(); return; }
+  if (e.key === "Y") { endYear(); return; }
+  if (e.key === "A") { ui.auto ? stopAuto() : startAuto(); return; }
+  if (e.key === "S") { toggleSound(); return; }
+  if (key === "c") { ui.follow = true; refresh(); return; }
+  if (key === "+" || key === "=") { zoom(1); return; }
+  if (key === "-") { zoom(-1); return; }
+  if (KEYS[key] && !e.ctrlKey && !e.metaKey) { move(KEYS[key][0], KEYS[key][1]); e.preventDefault(); }
+}
+function zoom(d) { if (ui.view === "term") ui.zoom = Math.max(0, Math.min(FONTS.length - 1, ui.zoom + d)); else ui.isoZoom = Math.max(0.5, Math.min(4, ui.isoZoom * (d > 0 ? 1.25 : 0.8))); refresh(); }
+function toggleView() { ui.view = ui.view === "term" ? "iso" : "term"; $("term").style.display = ui.view === "term" ? "block" : "none"; $("iso").style.display = ui.view === "iso" ? "block" : "none"; $("bView").innerHTML = "View: " + (ui.view === "term" ? "Terminal" : "Isometric") + " <kbd>V</kbd>"; refresh(); }
+function toggleLayer() { ui.layer = ui.layer === "hold" ? "canal" : "hold"; $("bLayer").innerHTML = "Map: " + (ui.layer === "hold" ? "Holding" : "Canal works") + " <kbd>M</kbd>"; refresh(); }
+function toggleSound() { ui.sound = !ui.sound; if (ui.sound) { audio().resume(); tone(660, 0.1, "sine", 0.08); } $("bSound").innerHTML = "Sound: " + (ui.sound ? "on" : "off") + " <kbd>⇧S</kbd>"; $("bSound").classList.toggle("on", ui.sound); }
+
+function wire() {
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("click", function (e) { var b = e.target.closest("[data-fn]"); if (b && !b.disabled) runFn(b.getAttribute("data-fn")); });
+  document.addEventListener("change", function (e) { var r = e.target.getAttribute && e.target.getAttribute("data-range"); if (r) onRange(r, e.target.value); });
+  $("bDesk").onclick = function () { ui.desk ? closeDesk() : openDesk(); };
+  $("bLedger").onclick = function () { openDesk(7); };
+  $("deskClose").onclick = closeDesk;
+  $("deskOv").addEventListener("mousedown", function (e) { if (e.target.id === "deskOv") closeDesk(); });
+  $("repClose").onclick = function () { closeReport(); if (ui.auto && ui.autoPaused) startAuto(); };
+  $("repDl").onclick = download;
+  $("bView").onclick = toggleView; $("bLayer").onclick = toggleLayer;
+  $("bYear").onclick = endYear; $("bAuto").onclick = function () { ui.auto ? stopAuto() : startAuto(); };
+  $("bSound").onclick = toggleSound; $("bNew").onclick = newGame;
+  $("bAct").onclick = interact; $("bCentre").onclick = function () { ui.follow = true; refresh(); };
+  $("zIn").onclick = function () { zoom(1); }; $("zOut").onclick = function () { zoom(-1); };
+  document.querySelectorAll("#dpad [data-d]").forEach(function (b) { b.onclick = function () { var p = b.getAttribute("data-d").split(","); move(+p[0], +p[1]); }; });
+  $("tool").onchange = function () { ui.tool = $("tool").value; toolOpts(); refresh(); };
+  var drag = null;
+  function down(e) { drag = { x: e.clientX, y: e.clientY, px: ui.panX, py: ui.panY, ox: ui.isoOX, oy: ui.isoOY, moved: false }; }
+  function mv(e, getTile) {
+    if (drag && (e.buttons & 1)) {
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) { drag.moved = true; ui.follow = false;
+        if (ui.view === "term") { var d = termDims(); ui.panX = drag.px - Math.round(dx / d.cw); ui.panY = drag.py - Math.round(dy / d.ch); }
+        else { ui.isoOX = drag.ox + dx; ui.isoOY = drag.oy + dy; }
+        refresh(); }
+      return;
+    }
+    var p = getTile(e), tip = $("tip");
+    if (p) { tip.style.display = "block"; tip.textContent = describe(p.x, p.y); tip.style.left = (e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
+    else tip.style.display = "none";
+    if (ui.view === "iso" && (!ui.hover || !p || ui.hover.x !== p.x || ui.hover.y !== p.y)) { ui.hover = p; drawIso(); }
+  }
+  function up(e, getTile) { if (drag && !drag.moved) clickTile(getTile(e)); drag = null; }
+  var term = $("term"), iso = $("iso");
+  term.addEventListener("mousedown", down); term.addEventListener("mousemove", function (e) { mv(e, termTile); }); term.addEventListener("mouseup", function (e) { up(e, termTile); });
+  iso.addEventListener("mousedown", down); iso.addEventListener("mousemove", function (e) { mv(e, isoTile); }); iso.addEventListener("mouseup", function (e) { up(e, isoTile); });
+  [term, iso].forEach(function (el) { el.addEventListener("mouseleave", function () { $("tip").style.display = "none"; });
+    el.addEventListener("wheel", function (e) { zoom(e.deltaY < 0 ? 1 : -1); e.preventDefault(); }, { passive: false }); });
+  window.addEventListener("resize", refresh);
+}
+
+async function boot() {
+  var bytes = await (await fetch("smallholding.wasm")).arrayBuffer();
+  var res = await WebAssembly.instantiate(bytes, { env: {
+    sh_abort: function (line) { ui.lastErr = "Ada run-time check failed (line " + line + ")"; throw new Error(ui.lastErr); },
+    __gnat_put_exception: function () { } } });
+  W = res.instance.exports; MEM = W.memory;
+  for (var i = 0; i <= 13; i++) OFF[i] = W.sh_off(i);
+  for (var k = 1; k <= 33; k++) NAMES[k] = text(3, k);
+  fetch("version.txt").then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { $("stamp").textContent = t.trim(); }).catch(function () { });
+  wire(); toolOpts(); newGame();
+}
+boot().catch(function (e) { document.body.insertAdjacentHTML("afterbegin", '<p class="err" style="padding:10px">The game could not start: ' + esc(e.message) + "</p>"); });

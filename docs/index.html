@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Smallholding</title>
+<style>
+:root { --bg:#14110d; --panel:#1f1a14; --ink:#e8dcc4; --dim:#8f8370; --accent:#d9a441; --clay:#b8875a; --line:#3a3127; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, "Segoe UI", sans-serif; }
+header { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 10px; background:var(--panel); border-bottom:1px solid var(--line); }
+header h1 { font-size:16px; margin:0 10px 0 0; color:var(--accent); letter-spacing:.04em; }
+button, select, input { font:inherit; color:var(--ink); background:#2a231b; border:1px solid var(--line); border-radius:4px; padding:3px 8px; }
+button:hover { border-color:var(--clay); }
+button.on { background:var(--clay); color:#1a140e; }
+button:disabled { opacity:.45; }
+kbd { font:11px monospace; border:1px solid var(--line); border-radius:3px; padding:0 3px; color:var(--dim); }
+#hud { display:flex; flex-wrap:wrap; gap:12px; padding:4px 10px; font-size:13px; color:var(--dim); border-bottom:1px solid var(--line); }
+#hud b { color:var(--ink); font-weight:600; }
+main { display:flex; height:calc(100vh - 92px); min-height:420px; }
+#mapwrap { flex:1; position:relative; overflow:hidden; background:#0c0a08; }
+#term { position:absolute; inset:0; margin:0; padding:6px; font-family:"DejaVu Sans Mono", Menlo, Consolas, monospace; line-height:1.15; white-space:pre; cursor:crosshair; user-select:none; }
+#iso { position:absolute; inset:0; width:100%; height:100%; display:none; cursor:grab; }
+#side { width:300px; border-left:1px solid var(--line); background:var(--panel); padding:8px; overflow:auto; }
+#status { font-family:monospace; font-size:13px; padding:6px; border:1px solid var(--line); border-radius:4px; min-height:64px; white-space:pre-wrap; }
+#dpad { display:grid; grid-template-columns:repeat(3, 40px); gap:4px; justify-content:center; margin:8px 0; }
+#dpad button { height:36px; padding:0; }
+#tip { position:fixed; pointer-events:none; background:#000d; border:1px solid var(--clay); padding:4px 6px; font-size:12px; white-space:pre; display:none; z-index:30; }
+.overlay { position:fixed; inset:0; background:#0009; display:none; align-items:center; justify-content:center; z-index:20; }
+.overlay.open { display:flex; }
+.desk { width:min(1100px, 96vw); height:min(720px, 90vh); background:#241d15; border:2px solid var(--clay); border-radius:10px; display:flex; flex-direction:column; box-shadow:0 10px 40px #000; }
+.desk > .bar { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); }
+.desk > .bar h2 { margin:0; font-size:16px; color:var(--accent); flex:1; }
+.desk .body { flex:1; display:flex; min-height:0; }
+.desk nav { width:220px; border-right:1px solid var(--line); padding:6px; display:flex; flex-direction:column; gap:4px; }
+.desk nav button { text-align:left; padding:7px 8px; }
+.desk .mod { flex:1; overflow:auto; padding:10px 14px; }
+.mod h3 { margin:4px 0 8px; color:var(--accent); font-size:15px; }
+.mod h4 { margin:12px 0 4px; font-size:13px; color:var(--clay); }
+table { border-collapse:collapse; width:100%; font-size:12.5px; }
+th, td { border-bottom:1px solid var(--line); padding:3px 5px; text-align:left; vertical-align:top; }
+th { color:var(--dim); font-weight:600; }
+tr.sel td { background:#3a2f22; }
+pre.rep { white-space:pre-wrap; font-size:12.5px; background:#17130e; padding:8px; border-radius:4px; }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0; }
+.muted { color:var(--dim); }
+.err { color:#ff8a6a; }
+#diag { position:fixed; right:8px; bottom:8px; background:#000c; color:#9fe39f; font:12px monospace; padding:8px; border:1px solid #2f5f2f; white-space:pre; display:none; z-index:40; }
+@media (max-width: 800px) { main { flex-direction:column; height:auto; } #mapwrap { height:60vh; } #side { width:auto; } .desk nav { width:150px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Smallholding</h1>
+  <button id="bDesk" title="Open the Clay-Tablet Desk (O or Tab)">Office Desk <kbd>O</kbd></button>
+  <button id="bLedger" title="Family Ledger (L)">Family Ledger <kbd>L</kbd></button>
+  <button id="bView" title="Switch between terminal and isometric view (V)">View: Terminal <kbd>V</kbd></button>
+  <button id="bLayer" title="Holding map or canal works map (M)">Map: Holding <kbd>M</kbd></button>
+  <button id="bYear" title="End the year (Shift+Y)">End year <kbd>⇧Y</kbd></button>
+  <button id="bAuto" title="Let the Auto steward play (Shift+A)">Auto: off <kbd>⇧A</kbd></button>
+  <button id="bSound" title="Sound is off by default (Shift+S)">Sound: off <kbd>⇧S</kbd></button>
+  <span class="muted">Seed</span><input id="seed" size="8" value="1">
+  <select id="band"><option value="0">Soft</option><option value="1" selected>Moderate</option><option value="2">Harsh</option></select>
+  <button id="bNew">New holding</button>
+  <span id="stamp" class="muted"></span>
+</header>
+<div id="hud"></div>
+<main>
+  <div id="mapwrap"><pre id="term"></pre><canvas id="iso"></canvas></div>
+  <aside id="side">
+    <div class="row"><span class="muted">Tool</span>
+      <select id="tool">
+        <option value="inspect">Inspect</option>
+        <option value="canal">Plan canal</option>
+        <option value="build">Build</option>
+        <option value="reclaim">Reclaim land</option>
+        <option value="plant">Plant</option>
+      </select>
+    </div>
+    <div class="row" id="toolOpts"></div>
+    <div id="toolHint" class="muted" style="font-size:12px"></div>
+    <h4 style="margin:10px 0 4px;color:var(--clay)">Underfoot</h4>
+    <div id="status"></div>
+    <div id="dpad">
+      <button data-d="-1,-1">↖</button><button data-d="0,-1">↑</button><button data-d="1,-1">↗</button>
+      <button data-d="-1,0">←</button><button id="bAct" title="Interact (E or Space)">E</button><button data-d="1,0">→</button>
+      <button data-d="-1,1">↙</button><button data-d="0,1">↓</button><button data-d="1,1">↘</button>
+    </div>
+    <div class="row"><button id="bCentre">Centre on @ <kbd>C</kbd></button><button id="zIn">Zoom +</button><button id="zOut">Zoom −</button></div>
+    <div class="muted" style="font-size:12px">Walk: WASD, arrow keys, hjkl (yubn diagonals). Pan: Shift + arrows or drag. F9: diagnostics.</div>
+    <h4 style="margin:10px 0 4px;color:var(--clay)">Selection</h4>
+    <div id="selection" class="muted">Click a canal, building or plot with the Inspect tool.</div>
+    <h4 style="margin:10px 0 4px;color:var(--clay)">Messages</h4>
+    <div id="msg" style="font-size:12.5px"></div>
+  </aside>
+</main>
+<div id="deskOv" class="overlay"><div class="desk">
+  <div class="bar"><h2>Clay-Tablet Desk</h2><span class="muted">1–6 choose an office · Esc closes · the @ keeps walking</span><button id="deskClose">Close <kbd>Esc</kbd></button></div>
+  <div class="body"><nav id="deskNav"></nav><div class="mod" id="deskMod"></div></div>
+</div></div>
+<div id="repOv" class="overlay"><div class="desk" style="height:auto;max-height:90vh">
+  <div class="bar"><h2 id="repTitle">Annual report</h2><button id="repDl">Download report</button><button id="repClose">Close <kbd>Esc</kbd></button></div>
+  <div class="mod"><pre class="rep" id="repText"></pre></div>
+</div></div>
+<div id="tip"></div>
+<div id="diag"></div>
+<script src="app.js"></script>
+</body>
+</html>

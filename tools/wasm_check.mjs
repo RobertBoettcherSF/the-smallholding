@@ -1,0 +1,36 @@
+// Replays tests/smoke.adb "hash" mode against the wasm build and prints
+// the same lines, so run-tests.sh can compare native and wasm byte for byte.
+import { readFileSync } from "node:fs";
+
+const file = process.argv[2] || "docs/smallholding.wasm";
+const env = {
+  sh_abort: (line) => { throw new Error("Ada run-time check failed at line " + line); },
+  __gnat_put_exception: () => {},
+};
+const { instance } = await WebAssembly.instantiate(readFileSync(file), { env });
+const w = instance.exports;
+const hex = (v) => (v >>> 0).toString(16).padStart(8, "0");
+const seeds = [1, 7919, 2147483647, 42, 0];
+const out = [];
+const line = (s) => out.push(`H ${hex(s)} ${w.sh_year()} ${hex(w.sh_hash_hi())}${hex(w.sh_hash_lo())} ${w.sh_ended()}`);
+for (const s of seeds) {
+  w.sh_new(s, 1);
+  w.sh_plan_canal(5, 7, 51, 19, 51, 0);
+  w.sh_plant(7, 34, 8, 35, 3);
+  w.sh_set_ration(45);
+  w.sh_set_gangs(1);
+  w.sh_borrow(500);
+  w.move_player(1, 0);
+  w.move_player(0, 1);
+  w.interact();
+  line(s);
+  w.sh_end_year();
+  line(s);
+  for (let y = 2; y <= 40; y++) {
+    w.sh_auto_year((s ^ 0x5eed) >>> 0);
+    if ([5, 10, 15, 20, 30, 40].includes(y)) line(s);
+  }
+  w.sh_sync();
+  out.push(`S ${hex(s)} ${w.sh_text(2, 0)} ${w.sh_cue_count()}`);
+}
+console.log(out.join("\n"));
