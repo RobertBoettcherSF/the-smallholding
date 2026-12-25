@@ -30,6 +30,8 @@ package Smallholding.State is
    function Footprint (K : Structure_Kind) return Positive is
      (case K is
          when Homestead => 5,
+         when Dining_Hall => 4,
+         when Sleep_Chamber | Washroom | Prayer_Room => 3,
          when Equipment_Room => 4,
          when Barn => 6,
          when Council_Hall => 3,
@@ -40,6 +42,8 @@ package Smallholding.State is
    function Footprint_H (K : Structure_Kind) return Positive is
      (if K in Equipment_Room | Barn then 5 else Footprint (K));
    function Count_Built (K : Structure_Kind) return Natural;
+   --  Built Sleep Chamber number (1, 2, ..) of a structure, in ledger order.
+   function Chamber_No (S : Struct_Ref) return Natural;
    --  Which part of a finished homestead a tile is (Not_Home elsewhere).
    function Home_Part_At (X, Y : Integer) return Home_Part;
    --  The finished homestead (0 if none) and its door tile.

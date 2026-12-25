@@ -351,6 +351,28 @@ package body Smallholding.Report is
       end loop;
    end Put_Quarters;
 
+   procedure Put_Rooms is
+      Beds : Natural := 0;
+   begin
+      for P in Person_Id loop
+         if Family.Needs_Chamber (P) then
+            Beds := Beds + 1;
+         end if;
+      end loop;
+      Put ("Residential Rooms");
+      NL;
+      Kv ("Sleep Chambers", Count_Built (Sleep_Chamber));
+      Kv ("Beds (two to a chamber)", 2 * Count_Built (Sleep_Chamber));
+      Kv ("Grown members needing a bed", Beds);
+      Kv ("Everyone rested (1 yes)", (if Family.Rested then 1 else 0));
+      Kv ("Sleeping in the Homestead", Family.Homestead_Dwellers);
+      Kv ("Shared Dining Hall (food need -10%)", Count_Built (Dining_Hall));
+      Kv ("Shared Toilets / Washroom", Count_Built (Washroom));
+      Kv ("Illness deaths", Family.Illness_Pct, "%");
+      Kv ("Shared Prayer Room (halves morale blows)", Count_Built (Prayer_Room));
+      Kv ("Household morale", G.Morale, "%");
+   end Put_Rooms;
+
    procedure Build_Entry (C : Positive) is
    begin
       Clear;
@@ -371,6 +393,7 @@ package body Smallholding.Report is
       Kv ("Eggs in store", G.Stores (Eggs));
       Kv ("Milk last year", G.Report (L_Milk), "L");
       Kv ("Eggs last year", G.Report (L_Eggs));
+      Put_Rooms;
    end Build_Quarters;
 
    procedure Build_Full is
@@ -405,6 +428,7 @@ package body Smallholding.Report is
          Kv_Value (Sim.Score (I));
       end loop;
       Put_Quarters;
+      Put_Rooms;
       if G.Have_Y15 then
          Summary_Block ("First performance report (year 15)", G.Y15);
       end if;

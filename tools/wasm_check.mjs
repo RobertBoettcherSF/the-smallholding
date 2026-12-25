@@ -65,4 +65,15 @@ for (let y = 1; y <= 15; y++) w.sh_auto_year(0x20e5);
 line(0x20e5);
 w.sh_sync();
 out.push(`Z ${w.sh_text(5, 0)} ${w.sh_quarter_stat(2, 1)} ${w.sh_quarter_stat(1, 3)} ${w.sh_zone_get(3)}`);
+w.sh_new(13, 1);
+for (let k = 15; k <= 18; k++) {
+  const s = w.sh_suggest_site(k);
+  const r = w.sh_place(k, ((s % 256) + 256) % 256, Math.trunc(s / 256));
+  out.push(`R ${k} ${s} ${r}`);
+}
+line(0xc0a7);
+for (let y = 1; y <= 12; y++) w.sh_auto_year(0xc0a7);
+line(0xc0a7);
+w.sh_sync();
+out.push(`C ${w.sh_text(5, 0)} ${w.sh_text(2, 0)}`);
 console.log(out.join("\n"));

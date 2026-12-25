@@ -15,8 +15,15 @@ var TERR = ["River", "Levee", "Alluvium", "Marsh", "Salt flat", "Steppe"];
 var TIER = ["none", "Primary canal", "Secondary canal", "Tertiary canal", "Field canal", "Drain"];
 var CROP = ["fallow", "Barley", "Emmer", "Millet", "Sesame", "Date palm"];
 var STRUCT = ["", "Brick-lined well", "Shaduf", "Homestead", "Granary", "Brewery", "Sheepfold",
-  "Tablet House", "Foreman's Yard", "Canal Gatehouse", "Council Hall", "Food Dispenser", "Waste Disposal", "Equipment Room", "Barn"];
-var SGLYPH = ["", "O", "L", "#", "g", "b", "s", "t", "y", "c", "C", "F", "X", "#", "#"];
+  "Tablet House", "Foreman's Yard", "Canal Gatehouse", "Council Hall", "Food Dispenser", "Waste Disposal", "Equipment Room", "Barn",
+  "Sleep Chamber", "Shared Dining Hall", "Shared Toilets / Washroom", "Shared Prayer Room"];
+var SGLYPH = ["", "O", "L", "#", "g", "b", "s", "t", "y", "c", "C", "F", "X", "#", "#", "#", "#", "#", "#"];
+// Residential courtyard rooms (kinds 15..18): fixture glyph and colour.
+var ROOMFIX = { 15: ["=", "#e8c8ff"], 16: ["\u03c0", "#ffd27a"], 17: ["o", "#8fd8ff"], 18: ["*", "#fff1a8"] };
+function chamberNo(id) { var n = 0; for (var k = 1; k <= id && k <= nStructs(); k++) { var s = struct(k); if (s.used && s.k === 15) n++; } return n; }
+function roomName(id) { var s = struct(id); return s.k === 15 ? "Sleep Chamber #" + chamberNo(id) : STRUCT[s.k]; }
+function roomCount(k) { var n = 0; for (var i = 1; i <= nStructs(); i++) { var s = struct(i); if (s.used && s.done && s.k === k) n++; } return n; }
+function sleepers(id) { var a = []; for (var p = 1; p <= nPeople(); p++) { var r = person(p); if (r.st === 1 && r.loc === 4 && r.locRef === id) a.push(nm(r.name)); } return a; }
 var GOOD = ["Barley (L)", "Emmer (L)", "Millet (L)", "Sesame seed (L)", "Sesame oil (L)", "Wool", "Beer (L)",
   "Dates (L)", "Garden produce (L)", "Silver", "Milk (L)", "Eggs"];
 var GEAR = ["Hands free", "Bronze Spade", "Milk Pail", "Sickle"];
@@ -56,7 +63,7 @@ function quarterOf(x, y) { return (y >= HALF ? 2 : 0) + (x >= HALF ? 1 : 0); }
 function zoneOf(q) { return V[OFF[14] + q * 10]; }
 function qstat(q, k) { return V[OFF[14] + q * 10 + 1 + k]; }
 function quarterLabel(q) { return QN[q] + " \u00b7 " + ZONE[zoneOf(q)]; }
-var HOME = ["", "Mudbrick wall", "Door", "Homestead interior (floor)", "Equipment Room (floor)", "Barn interior (floor)", "Tool rack"];
+var HOME = ["", "Mudbrick wall", "Door", "Homestead interior (floor)", "Equipment Room (floor)", "Barn interior (floor)", "Tool rack", "Room interior"];
 function kinLabel(r) {
   var f = r.female;
   switch (r.kin) {
@@ -197,6 +204,8 @@ function glyph(x, y) {
   if (t.home === 4) return [".", "#a9a9a0", "#2a2824"];
   if (t.home === 5) return [",", "#d8b85a", "#3a3018"];
   if (t.home === 6) return ["&", "#e0a050", "#2a2824"];
+  if (t.home === 7) { var rs = struct(t.st), fx = ROOMFIX[rs.k] || [".", "#d9a066"];
+    return x === rs.x + 1 && y === rs.y + 1 ? [fx[0], fx[1], "#33241a"] : [".", "#c9a27a", "#33241a"]; }
   var canalLayer = ui.layer === "canal";
   if (canalLayer && ui.pending[k]) bg = "#3a1840";
   if (t.st) { var s = struct(t.st); return [SGLYPH[s.k] || "#", s.done ? (s.k === 11 ? "#ffb347" : s.k === 12 ? "#b07cff" : s.k <= 2 ? "#6fc3ff" : "#e0c08a") : "#7a6a55", bg]; }
@@ -311,7 +320,7 @@ function drawIso() {
       if (t.animal) { g.fillStyle = t.animal === 1 ? "#f6ead0" : "#f2c94c";
         if (t.animal === 1) { g.fillRect(sx - hh * 0.9, sy - hh * 1.4, hh * 1.8, hh * 0.9); g.fillRect(sx + hh * 0.7, sy - hh * 1.9, hh * 0.6, hh * 0.7); g.fillStyle = "#5a4a3a"; g.fillRect(sx - hh * 0.7, sy - hh * 0.6, 1.5, hh * 0.6); g.fillRect(sx + hh * 0.6, sy - hh * 0.6, 1.5, hh * 0.6); }
         else { for (var bi = 0; bi < 3; bi++) { g.beginPath(); g.arc(sx - hh * 0.8 + bi * hh * 0.8, sy - hh * 0.6 - (bi % 2) * hh * 0.4, Math.max(1.5, hh * 0.35), 0, 7); g.fill(); } } }
-      else if (t.st) {
+      else if (t.st && !(t.home && struct(t.st).k >= 15)) {
         var st = struct(t.st);
         if (st.x === x && st.y === y) drawBlock(g, st, sx, sy, hw, hh);
       }
@@ -366,7 +375,7 @@ function drawBlock(g, st, sx, sy, hw, hh) {
 }
 function drawHomeTile(g, t, x, y, sx, sy, hw, hh) {
   var diamond = function (yy) { g.beginPath(); g.moveTo(sx, yy - hh); g.lineTo(sx + hw, yy); g.lineTo(sx, yy + hh); g.lineTo(sx - hw, yy); g.closePath(); };
-  if (t.home >= 3 || (t.home === 2 && t.doorOpen)) { diamond(sy); g.fillStyle = t.home === 4 || t.home === 6 ? "#8a857a" : t.home === 5 ? "#c9a94a" : "#c08a58"; g.fill(); g.strokeStyle = "rgba(60,30,10,.35)"; g.lineWidth = 1; g.stroke(); }
+  if (t.home >= 3 || (t.home === 2 && t.doorOpen)) { diamond(sy); g.fillStyle = t.home === 4 || t.home === 6 ? "#8a857a" : t.home === 5 ? "#c9a94a" : t.home === 7 ? "#b98a62" : "#c08a58"; g.fill(); g.strokeStyle = "rgba(60,30,10,.35)"; g.lineWidth = 1; g.stroke(); }
   var hgt = t.home === 1 ? hh * 2.2 : t.home === 2 && !t.doorOpen ? hh * 1.8 : 0;
   if (hgt) {
     var top = t.home === 1 ? "#b9824f" : "#7a4a22";
@@ -375,6 +384,13 @@ function drawHomeTile(g, t, x, y, sx, sy, hw, hh) {
     diamond(sy - hgt); g.fillStyle = top; g.fill();
   }
   if (t.home === 6) { g.fillStyle = "#6a4a2a"; g.fillRect(sx - hw * 0.5, sy - hh * 2.2, hw, hh * 1.8); g.fillStyle = "#e0a050"; for (var ti = 0; ti < 3; ti++) g.fillRect(sx - hw * 0.4 + ti * hw * 0.35, sy - hh * 2.6, 2, hh * 2); }
+  if (t.home === 7) { var rst = struct(t.st);
+    if (x === rst.x + 1 && y === rst.y + 1) {
+      if (rst.k === 15) { g.fillStyle = "#8a5a9a"; g.fillRect(sx - hw * 0.6, sy - hh * 0.9, hw * 1.2, hh * 0.9); g.fillStyle = "#e8c8ff"; g.fillRect(sx - hw * 0.6, sy - hh * 1.1, hw * 0.4, hh * 0.5); }
+      else if (rst.k === 16) { g.fillStyle = "#6a4422"; g.fillRect(sx - hw * 0.5, sy - hh * 1.2, hw, hh * 0.5); g.fillRect(sx - hw * 0.4, sy - hh * 0.8, 2, hh * 0.8); g.fillRect(sx + hw * 0.4 - 2, sy - hh * 0.8, 2, hh * 0.8); g.fillStyle = "#ffd27a"; g.beginPath(); g.arc(sx, sy - hh * 1.4, hh * 0.35, 0, 7); g.fill(); }
+      else if (rst.k === 17) { g.fillStyle = "#8fd8ff"; g.beginPath(); g.ellipse(sx, sy - hh * 0.5, hw * 0.45, hh * 0.45, 0, 0, 7); g.fill(); g.strokeStyle = "#5a4a3a"; g.lineWidth = 1.5; g.stroke(); }
+      else { g.fillStyle = "#fff1a8"; g.fillRect(sx - 1.5, sy - hh * 2, 3, hh * 1.6); g.beginPath(); g.arc(sx, sy - hh * 2.2, hh * 0.4, 0, 7); g.fill(); }
+    } }
   if (t.home === 2 && t.doorOpen) { g.fillStyle = "#7a4a22"; g.fillRect(sx + hw * 0.3, sy - hh * 2, hw * 0.25, hh * 2); }
   var hs = struct(t.st);
   if (t.home === 1 && x === hs.x && y === hs.y) { // banner on the corner: black dot on a white banner
@@ -395,7 +411,7 @@ function isoTile(ev) {
 // ---- descriptions ----------------------------------------------------
 function describe(x, y) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return "outside the holding";
-  var t = tile(x, y), s = "(" + x + "," + y + ") " + (t.home ? HOME[t.home] + (t.home === 2 ? (t.doorOpen ? " (open /)" : " (shut +)") : "") : TERR[t.terr] + ", band " + t.elev);
+  var t = tile(x, y), s = "(" + x + "," + y + ") " + (t.home === 7 ? roomName(t.st) + " interior" : t.home ? HOME[t.home] + (t.home === 2 ? (t.doorOpen ? " (open /)" : " (shut +)") : "") : TERR[t.terr] + ", band " + t.elev);
   s += "\nQuarter: " + quarterLabel(quarterOf(x, y));
   if (x === H(26) && y === H(27)) s += "\n@ " + nm(person(H(12)).name) + ", Head of Household \u00b7 " + GEAR[H(50)];
   if (t.animal === 1) s += "\nMilk goats: " + H(48) + " in the Barn \u00b7 milk last year " + num(rep(OFF[13] - 3)) + " L \u00b7 bump or E to tend";
@@ -403,6 +419,12 @@ function describe(x, y) {
   if (t.home === 6) s += "\nBump or E to take the next gear (carrying: " + GEAR[H(50)] + ")";
   if (t.home === 5) s += "\nBarn: " + H(48) + " milk goats, " + H(49) + " laying birds" + (H(51) ? ", tended this year (+" + H(51) + "%)" : "");
   if (t.track) s += "\nPacked-earth track to the fields";
+  if (t.home && t.st && struct(t.st).k >= 15) { var rk = struct(t.st).k;
+    if (t.home !== 7) s += "\n" + roomName(t.st) + " (Residential courtyard room)";
+    if (rk === 15) { var sl = sleepers(t.st); s += "\nSleeping here: " + (sl.length ? sl.join(", ") : "no one yet") + " \u00b7 2 beds"; }
+    if (rk === 16) s += "\nShared meals: food need -10%, morale +5";
+    if (rk === 17) s += "\nIllness deaths at " + H(56) + "% (50% with a clean waste pit)";
+    if (rk === 18) s += "\nMorale " + H(54) + "% \u00b7 droughts, floods and mourning hit half as hard"; }
   if (peopleAt[x + "," + y]) s += "\n" + personLine(peopleAt[x + "," + y]);
   if (t.home) { s += "\n1 tile = 100 m\u00b2 (1/36 iku)"; return s; }
   if (t.st) { var st = struct(t.st); s += "\n" + STRUCT[st.k] + (st.done ? ", condition " + st.cond + "%" : " (being built)");
@@ -428,6 +450,7 @@ function drawHud() {
     "Household <b>" + H(38) + "</b>",
     '<span title="Barn: ' + H(48) + " milk goats, " + H(49) + ' laying birds">Milk <b>' + num(store(10)) + " L</b> \u00b7 Eggs <b>" + num(store(11)) + "</b></span>",
     "Gear <b>" + GEAR[H(50)] + "</b>",
+    "Morale <b>" + H(54) + "%</b>",
     '<span title="' + area(H(18)) + '">Irrigated <b>' + H(18) + "</b> tiles (" + (H(18) / 36).toFixed(1) + " iku)</span>",
     '<span title="' + area(H(19)) + '">Planted <b>' + H(19) + "</b></span>",
     "Gangs <b>" + H(5) + "/" + H(4) + "</b>",
@@ -442,7 +465,7 @@ function drawHud() {
 function toolOpts() {
   var t = ui.tool, o = $("toolOpts"), h = "";
   if (t === "canal") { h = '<select id="optTier">' + [1, 2, 3, 4, 5].map(function (i) { return '<option value="' + i + '"' + (i === 3 ? " selected" : "") + ">" + TIER[i] + "</option>"; }).join("") + "</select>"; }
-  if (t === "build") { h = '<select id="optKind">' + [1, 2, 11, 12, 4, 5, 6, 7, 8, 9, 10, 3].map(function (i) { return '<option value="' + i + '">' + STRUCT[i] + "</option>"; }).join("") + "</select>"; }
+  if (t === "build") { h = '<select id="optKind">' + [1, 2, 11, 12, 15, 16, 17, 18, 4, 5, 6, 7, 8, 9, 10, 3].map(function (i) { return '<option value="' + i + '">' + STRUCT[i] + "</option>"; }).join("") + "</select>"; }
   if (t === "plant") { h = '<select id="optCrop">' + [1, 2, 3, 4, 5, 0].map(function (i) { return '<option value="' + i + '">' + CROP[i] + "</option>"; }).join("") + "</select>"; }
   o.innerHTML = h;
   $("toolHint").textContent = { inspect: "Click a tile to inspect it; canals and buildings get controls below.",
@@ -455,7 +478,7 @@ function clickTile(p) {
   var t = ui.tool;
   if (t === "inspect") { ui.selTile = p; ui.sel = null; var ti = tile(p.x, p.y), fp = peopleAt[p.x + "," + p.y];
     if (fp) { ui.sel = { person: fp }; say(personLine(fp)); }
-    else if (ti.home) ui.sel = { home: ti.home, door: ti.doorOpen };
+    else if (ti.home) ui.sel = { home: ti.home, door: ti.doorOpen, st: ti.st, x: p.x, y: p.y };
     else if (ti.seg) ui.sel = { seg: ti.seg }; else if (ti.st) ui.sel = { st: ti.st }; refresh(); return; }
   if (t === "build") { act("Building planned: " + STRUCT[+$("optKind").value], W.sh_place(+$("optKind").value, p.x, p.y)); return; }
   if (!ui.pick) { ui.pick = p; say("First corner set at (" + p.x + "," + p.y + ")"); refresh(); return; }
@@ -487,6 +510,7 @@ function drawSelection() {
   var el = $("selection"), s = ui.sel;
   if (!s) { el.innerHTML = ui.selTile ? esc(describe(ui.selTile.x, ui.selTile.y)).replace(/\n/g, "<br>") : '<span class="muted">Click a canal, building or plot with the Inspect tool, or press E beside a station.</span>'; return; }
   if (s.person) { var pr = person(s.person); el.innerHTML = pr.st === 1 ? "<b>" + esc(nm(pr.name)) + "</b> \u00b7 " + kinLabel(pr) + "<br>Age " + pr.age + " \u00b7 health " + pr.health + "%<br>" + esc(nm(pr.name)) + " " + esc(greeting(pr)) : "No one is here now."; }
+  else if (s.home === 7 || (s.home && s.st && struct(s.st).k >= 15)) el.innerHTML = "<b>" + roomName(s.st) + (s.home === 7 ? " interior" : " \u00b7 " + HOME[s.home]) + "</b><br>" + esc(describe(s.x, s.y).split("\n").slice(2).join("\n")).replace(/\n/g, "<br>");
   else if (s.home) el.innerHTML = "<b>" + HOME[s.home] + "</b><br>" + (s.home === 2 ? "Bump it or press E beside it to open; E again closes it when the doorway is clear." : s.home === 1 ? "Mudbrick: the @ cannot pass." : s.home === 3 ? "The family lives here: the wife and children stand inside." : s.home === 4 ? "Tools and gear; the tool rack stands in the corner. Carrying: " + GEAR[H(50)] : s.home === 5 ? "Barn: " + H(48) + " milk goats and " + H(49) + " laying ducks and hens. Bump or press E beside them to tend them." : "Tool rack: bump it or press E to take the next gear. Carrying: " + GEAR[H(50)]);
   else if (s.seg) el.innerHTML = segControls(s.seg);
   else if (s.disp) el.innerHTML = dispenserPanel();
@@ -504,6 +528,7 @@ function runFn(f) {
     case "desilt": act("Desilting ordered", W.sh_desilt(s)); break;
     case "repair": act("Repair ordered", W.sh_repair(s)); break;
     case "along": act("Reclamation along the canal ordered", W.sh_reclaim_along(s)); break;
+    case "qb": var site = W.sh_suggest_site(s); act("Building planned: " + STRUCT[s], site < 0 ? site : W.sh_place(s, site & 255, site >> 8)); break;
     case "dispense": act("Rations dispensed", W.sh_dispense()); break;
     case "cancel": act("Work cancelled", W.sh_cancel_work(s)); break;
     case "appoint": var sel = $("appointSel"); act(OFFICE[s] + " appointed", W.sh_appoint(s, +sel.value)); break;
@@ -552,6 +577,22 @@ function barnPanel() {
     "<br>Last year: milk <b>" + num(rep(L - 3)) + " L</b>, eggs <b>" + num(rep(L - 2)) + "</b>, eaten in place of <b>" + num(rep(L - 1)) + " L</b> of grain" +
     "<br>In store: milk " + num(store(10)) + " L, eggs " + num(store(11)) + " (worth " + num(H(52)) + " L of grain)</p>";
 }
+// Residential courtyard rooms: status cards and quick-build (Office Desk, Head of Household).
+var ROOMCOST = { 15: "150 L grain, 60 days", 16: "300 L grain, 120 days", 17: "150 L grain, 60 days", 18: "150 L grain, 80 days" };
+function roomsPanel() {
+  var cards = [
+    [15, "Sleep Chambers", roomCount(15) + " built \u00b7 " + 2 * roomCount(15) + " beds" + (H(55) ? " \u00b7 everyone rested: births and health up" : roomCount(15) ? " \u00b7 not enough beds yet" : " \u00b7 " + H(59) + " sleep in the Homestead" + (H(59) > 10 ? " (overcrowded)" : ""))],
+    [16, "Shared Dining", roomCount(16) ? "active \u00b7 food need -10% (" + num(H(60)) + " L/yr) \u00b7 morale +5" : "none \u00b7 communal meals would save a tenth of the food"],
+    [17, "Shared Toilets", roomCount(17) ? "active \u00b7 illness deaths at " + H(56) + "%" : "none \u00b7 illness deaths at 100%"],
+    [18, "Shared Prayer", roomCount(18) ? "active \u00b7 droughts, floods and mourning hit half as hard" : "none \u00b7 hard years hit morale in full"]];
+  var h = "<h4>Residential Rooms \u00b7 morale <b>" + H(54) + "%</b>" + (H(54) < 40 ? ' <span style="color:#ff7a6a">(low: crews slower, fewer births)</span>' : "") + "</h4><div class=qgrid>";
+  cards.forEach(function (c) {
+    var on = roomCount(c[0]) > 0;
+    h += '<div class="qcell" style="border-color:' + (on ? "#7fd77f" : "#6a5a4a") + '"><b style="color:' + (on ? "#9fe89f" : "#c9b89a") + '">' + c[1] + "</b><div>" + c[2] + "</div><div class=row>" +
+      btn("Quick-build " + STRUCT[c[0]] + ' <span class="muted">(' + ROOMCOST[c[0]] + ")</span>", "qb:" + c[0]) + "</div></div>";
+  });
+  return h + "</div>";
+}
 function zoningPanel() {
   var h = '<h4>4-Quarter Zoning</h4><p class="muted" style="margin:2px 0 6px">Four 42 \u00d7 42 quarters. New buildings, canals and reclaimed plots must suit the zone: Residential takes the house and every building; Irrigation canals, plots, wells, shaduf and the Canal Gatehouse; Pasture sheepfolds and wells; Reclamation canals, plots and wells; Reserve nothing new. Primary canals and drains may cross any quarter.</p><div class="qgrid">';
   for (var q = 0; q < 4; q++) {
@@ -572,6 +613,7 @@ function drawDesk() {
   if (m === 1) {
     h += '<div class="row">' + coat(44) + "<div>House of <b>" + esc(nm(house(1).name)) + "</b><br><span class=muted>Coat of arms: a black dot on a white banner</span></div></div>";
     h += "<h4>Ration for crews</h4><div class=row><input type=range min=20 max=60 value=" + H(3) + ' data-range="ration"><b>' + H(3) + " L/month</b> <span class=muted>(20 lower limit, 60 upper, 40 ideal; efficiency " + H(47) + "%)</span></div>";
+    h += roomsPanel();
     h += barnPanel();
     h += "<p>Household food need " + num(H(22)) + " L a year \u00b7 family labour " + H(15) + " points \u00b7 living at home " + H(38) + "</p>";
     h += "<p>" + btn("Open the Family Ledger", "mod:7") + " " + btn("Retire as a city-state hub", "retire", !H(2)) + "</p>";
@@ -620,7 +662,7 @@ function drawDesk() {
     h += '<div class="row">' + coat(56) + "<div><b>Family Ledger</b><br>House of " + esc(nm(house(1).name)) + " \u00b7 black dot on a white banner<br><span class=muted>What each member earned and spent, whom they married, and where they live now.</span></div></div>";
     h += "<table><tr><th>Name</th><th>Age</th><th>Relation</th><th>Married</th><th>Living where</th><th>Office</th><th>Earned (yr/life)</th><th>Spent (yr/life)</th><th>Heir</th></tr>";
     for (var p = 1; p <= nPeople(); p++) { var r = person(p); if (!r.st) continue;
-      var where = r.st === 3 ? "ancestor, died " + r.died + " of " + CAUSE[r.cause] : r.st === 2 ? "married out" + (r.outHouse ? " to the House of " + nm(house(r.outHouse).name) : "") : r.locRef ? "at the " + STRUCT[r.loc === 1 ? (struct(r.locRef).k || 3) : 3] : "Homestead";
+      var where = r.st === 3 ? "ancestor, died " + r.died + " of " + CAUSE[r.cause] : r.st === 2 ? "married out" + (r.outHouse ? " to the House of " + nm(house(r.outHouse).name) : "") : r.loc === 4 ? "Sleep Chamber #" + chamberNo(r.locRef) : r.locRef ? "at the " + STRUCT[r.loc === 1 ? (struct(r.locRef).k || 3) : 3] : "Homestead";
       var spouse = r.st === 2 ? nm(r.outSpouse) : r.spouse ? pname(r.spouse) : "-";
       h += "<tr" + (r.head ? ' class="sel"' : "") + "><td>" + (r.st === 1 ? rankBadge(r.rank) + " " : "") + esc(nm(r.name)) + (r.female ? " (F)" : " (M)") + "</td><td>" + (r.st === 3 ? "\u2020" + r.age : r.age) + "</td><td>" + REL[r.rel] + ", gen " + r.gen + "</td><td>" + esc(spouse) + (r.married ? " (" + r.married + ")" : "") + "</td><td>" + esc(where) + "</td><td>" + (r.office ? OFFICE[r.office] : "-") + "</td><td>" + num(r.earnedYr) + " / " + num(r.earned) + "</td><td>" + num(r.spentYr) + " / " + num(r.spent) + "</td><td>" + (r.heir || "") + "</td></tr>"; }
     h += "</table><h4>Ledger entries</h4>" + ledgerTable(80) + "<h4>Houses</h4><p>" ;
@@ -738,7 +780,7 @@ function drawDiag() {
     "\nstate hash " + hx(W.sh_hash_hi()) + hx(W.sh_hash_lo()) + "\nactions " + H(46) + "  segments " + H(39) + "  works " + H(36) +
     "\nview " + V.length + " ints  frame " + ui.frameMs.toFixed(1) + " ms  cues " + (ui.cueN || 0) +
     "\n@ " + H(26) + "," + H(27) + " facing " + H(28) + "," + H(29) + "  last act " + H(30) + "/" + H(31) +
-    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\nbarn goats " + H(48) + " poultry " + H(49) + "  milk " + store(10) + " L eggs " + store(11) + "  milk/eggs last year " + rep(OFF[13] - 3) + "/" + rep(OFF[13] - 2) + "  grain saved " + rep(OFF[13] - 1) + "  gear " + GEAR[H(50)] + "\n" + text(5).trim() + "\nlast error: " + (ui.lastErr || "-");
+    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\nbarn goats " + H(48) + " poultry " + H(49) + "  milk " + store(10) + " L eggs " + store(11) + "  milk/eggs last year " + rep(OFF[13] - 3) + "/" + rep(OFF[13] - 2) + "  grain saved " + rep(OFF[13] - 1) + "  gear " + GEAR[H(50)] + "\nrooms: chambers " + roomCount(15) + " dining " + roomCount(16) + " washroom " + roomCount(17) + " prayer " + roomCount(18) + "  morale " + H(54) + "% (drop " + H(57) + ", lift " + H(58) + ")  rested " + H(55) + "  illness " + H(56) + "%  homestead sleepers " + H(59) + "\n" + text(5).trim() + "\nlast error: " + (ui.lastErr || "-");
 }
 var IMSG = ["Nothing here to use.", "Food Dispenser", "Waste composted", "The waste pit is empty.", "Well", "Gate turned", "Building", "Plot", "Canal", "The river.", "", "", "", "", ""];
 function interact() {
@@ -759,6 +801,10 @@ function interact() {
   if (r === 16 || r === 17) m = tendMsg(r);
   if (r === 18) m = "Inside the Barn: " + H(48) + " milk goats and " + H(49) + " laying birds.";
   if (r === 19) m = "Equipment Room. Carrying: " + GEAR[H(50)] + ".";
+  if (r === 20) { var sl = sleepers(amt); m = roomName(amt) + ": you rest a moment and check the occupants \u2014 " + (sl.length ? sl.join(" and ") + " sleep here." : "both beds are free."); }
+  if (r === 21) m = "Shared Dining Hall: you share a meal at the hearth. Food need -10%, household morale " + amt + "%.";
+  if (r === 22) m = "Shared Toilets / Washroom: you wash up. Illness deaths now at " + amt + "% of the usual.";
+  if (r === 23) m = "Shared Prayer Room: you offer a quiet prayer. Household morale " + amt + "%.";
   if (r === 13) m = "Inside the homestead: " + amt + " of the household at home.";
   if (r === 14) m = "Someone is standing in the doorway; the door stays open.";
   say(m); refresh();

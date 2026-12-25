@@ -56,9 +56,22 @@ if (!/NE \u00b7 Irrigation/.test(els.deskMod.innerHTML) || t.W().sh_zone_get(1) 
 t.runFn("zone:1:3");
 t.ui.diag = true; t.drawDiag(); t.ui.diag = false;
 if (!/SW \(x 0-41, y 42-83\) Irrigation/.test(els.diag.textContent)) throw new Error("F9 has no quarter lines: " + els.diag.textContent);
+if (!/Residential Rooms/.test(els.deskMod.innerHTML) || !/Quick-build Sleep Chamber/.test(els.deskMod.innerHTML)) throw new Error("Head of Household desk has no Residential Rooms cards");
+const g0 = t.W().sh_sync() && t.H(43);
+for (const k of [15, 16, 17, 18]) t.runFn("qb:" + k);
+if (!(t.H(43) <= g0 - 750)) throw new Error("quick-build did not order the four rooms (grain " + g0 + " -> " + t.H(43) + ")");
+if (t.W().sh_suggest_site(15) < 0) throw new Error("no second Sleep Chamber site");
+if (t.W().sh_place(15, 30, 70) !== -19) throw new Error("a Sleep Chamber was not refused in the Irrigation quarter");
+if (!/Residential Rooms/.test(els.diag.textContent) && (t.ui.diag = true, t.drawDiag(), t.ui.diag = false, !/Residential Rooms/.test(els.diag.textContent))) throw new Error("F9 has no Residential Rooms summary");
+if (!/Morale <b>/.test(els.hud.innerHTML)) throw new Error("HUD shows no morale");
 t.toggleZones(); t.refresh(); if (els.zlbl.innerHTML) throw new Error("zone labels stay on when toggled off"); t.toggleZones();
 t.toggleView(); t.refresh(); t.toggleLayer(); t.refresh(); t.toggleView();
 t.endYear();
 for (let y = 0; y < 30 && !t.H(1); y++) { t.W().sh_auto_year(0x5EED ^ 3); t.refresh(); }
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
-console.log("page ok: founder Toivo, quarters labelled and rezoned from the desk; walked the compound (Equipment Room, tool rack, homestead, wife, Barn, goats); ledger stamped with coat of arms and rank; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");
+t.openDesk(1);
+if (!/Shared Toilets<\/b><div>active/.test(els.deskMod.innerHTML) || !/Shared Dining<\/b><div>active/.test(els.deskMod.innerHTML)) throw new Error("room bonuses not active on the desk: " + strip(els.deskMod.innerHTML).slice(0, 400));
+t.openDesk(7);
+const chambers = /Sleep Chamber #1/.test(els.deskMod.innerHTML);
+t.toggleView(); t.refresh(); t.toggleView(); t.refresh();
+console.log("page ok: courtyard rooms quick-built from the desk (bonuses active" + (chambers ? ", ledger shows Sleep Chamber #1" : "") + "); founder Toivo, quarters labelled and rezoned from the desk; walked the compound (Equipment Room, tool rack, homestead, wife, Barn, goats); ledger stamped with coat of arms and rank; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");

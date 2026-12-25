@@ -54,6 +54,145 @@ procedure Smoke is
    function Barn_Cond return Natural is
      (G.Structs (Built_Struct (Barn)).Condition);
 
+
+   --  v0.1.3.1: the residential courtyard rooms.
+   procedure Rooms is
+      R : Integer;
+      Ids : array (Courtyard_Room) of Natural := [others => 0];
+      Need0, Need1 : Amount;
+      Grain0 : Amount;
+      Who : Natural := 0;
+
+      procedure Build (K : Courtyard_Room) is
+         S : constant Integer := Sim.Suggest_Site (K);
+      begin
+         Check (S >= 0 and then Zones.Zone_At (S mod 256, S / 256) = Residential_Zone,
+                "a Residential site for " & K'Image);
+         Grain0 := Grain;
+         R := Sim.Place (K, S mod 256, S / 256);
+         Check (R > 0 and then Grain = Grain0 - Hydraulics.Build_Grain (K),
+                K'Image & " ordered for" & Hydraulics.Build_Grain (K)'Image & " L grain");
+         if R > 0 then
+            Ids (K) := R;
+            Hydraulics.Complete_Structure (R);
+         end if;
+      end Build;
+
+      --  Walk in from the ground before the south door; E inside.
+      procedure Walk (K : Courtyard_Room; Code : Integer) is
+         S : constant Natural := Ids (K);
+         F : constant Positive := Footprint (K);
+         X : constant Integer := G.Structs (S).X + 1;
+         Y : constant Integer := G.Structs (S).Y + F;
+      begin
+         G.Player_X := X;
+         G.Player_Y := Y;
+         Check (Home_Part_At (X, Y - 1) = Door and then not G.Map (X, Y - 1).Door_Open,
+                K'Image & ": a shut door on the south wall");
+         Check (Home_Part_At (X - 1, Y - 1) = Wall and then Home_Part_At (X + 1, Y - 1) = Wall
+                and then Home_Part_At (X, Y - F) = Wall, K'Image & ": closed hull");
+         Check (Sim.Move_Player (0, -1) = 1 and then G.Map (X, Y - 1).Door_Open
+                and then G.Player_Y = Y, K'Image & ": bump opens the door");
+         Check (Sim.Move_Player (0, -1) = 0 and then G.Player_Y = Y - 1, K'Image & ": into the doorway");
+         Check (Sim.Move_Player (0, -1) = 0 and then G.Player_Y = Y - 2
+                and then Home_Part_At (X, Y - 2) = Room_Floor, K'Image & ": inside");
+         Check (Sim.Move_Player (0, -1) = E_Wall or else F = 4, K'Image & ": north wall stops the @");
+         Check (Sim.Interact = Code, K'Image & ": E inside gives code" & Code'Image);
+         G.Player_X := X;
+         G.Player_Y := Y;
+         G.Face_X := 0;
+         G.Face_Y := -1;
+         Check (Sim.Interact = 12 and then not G.Map (X, Y - 1).Door_Open,
+                K'Image & ": E closes the clear door");
+         Check (Sim.Interact = 11 and then G.Map (X, Y - 1).Door_Open,
+                K'Image & ": E opens it again");
+      end Walk;
+   begin
+      Sim.New_Game (3, Moderate);
+      --  Zone rules: Residential only.
+      for K in Courtyard_Room loop
+         Check (Sim.Place (K, 30, 70) = E_Zone, K'Image & " refused in Irrigation");
+         Check (Sim.Place (K, 60, 10) = E_Zone, K'Image & " refused in Reclamation");
+         Check (Sim.Place (K, 60, 70) = E_Zone, K'Image & " refused on the Pasture");
+      end loop;
+      R := Sim.Set_Quarter_Zone (0, 4);
+      Check (Sim.Place (Washroom, 24, 10) = E_Zone, "no Washroom in a Reserve quarter");
+      R := Sim.Set_Quarter_Zone (0, 0);
+      Check (not Zones.Allows_Structure (Sleep_Chamber, Irrigation_Zone)
+             and then Zones.Allows_Structure (Prayer_Room, Residential_Zone), "zone table");
+      Check (Sim.Place (Dining_Hall, 24, 10) > 0, "a Dining Hall fits the Residential quarter");
+      Check (Sim.Place (Dining_Hall, 30, 10) = E_Full, "only one Dining Hall");
+      --  Build the four (fresh game), walk each door, E inside.
+      Sim.New_Game (3, Moderate);
+      Need0 := Family.Food_Need;
+      for K in Courtyard_Room loop
+         Build (K);
+      end loop;
+      Walk (Sleep_Chamber, 20);
+      Check (G.Last_Amount = Ids (Sleep_Chamber), "sleep chamber reports itself");
+      Walk (Dining_Hall, 21);
+      Walk (Washroom, 22);
+      Walk (Prayer_Room, 23);
+      Check (Home_Part_At (G.Structs (Ids (Dining_Hall)).X + 2, G.Structs (Ids (Dining_Hall)).Y + 2) = Room_Floor,
+             "the Dining Hall has a 2 x 2 floor");
+      --  Sleep chamber assignment.
+      G.Player_X := 9;
+      G.Player_Y := 39;
+      for P in Person_Id loop
+         if Who = 0 and then Family.Needs_Chamber (P) then
+            Who := P;
+         end if;
+      end loop;
+      if Who = 0 then
+         --  Grow the eldest child up for the test.
+         for P in Person_Id loop
+            if Who = 0 and then G.People (P).St = Living and then P /= G.Head
+              and then G.People (G.Head).Spouse /= P
+            then
+               Who := P;
+               G.People (P).Born := G.Year - 20;
+            end if;
+         end loop;
+      end if;
+      Family.Place_At_Home;
+      Check (Who /= 0 and then G.People (Who).Chamber = Ids (Sleep_Chamber)
+             and then Family.Location_Code (Who) = 4
+             and then Family.Location_Ref (Who) = Ids (Sleep_Chamber)
+             and then Chamber_No (Ids (Sleep_Chamber)) = 1,
+             "a grown member sleeps in Sleep Chamber #1");
+      Check (Person_At (G.Structs (Ids (Sleep_Chamber)).X + 1, G.Structs (Ids (Sleep_Chamber)).Y + 1) /= 0,
+             "a resident rests on the bed tile");
+      Check (G.People (G.Head).Chamber = 0 and then Family.Location_Code (G.Head) = 0,
+             "the Head keeps the homestead");
+      --  Effects.
+      Need1 := Family.Food_Need;
+      Check (Need1 = Need0 * 90 / 100, "Dining Hall: food need" & Need0'Image & " ->" & Need1'Image);
+      Check (Family.Illness_Pct = 50, "Washroom with a good waste pit halves illness deaths");
+      for S in Struct_Id loop
+         if G.Structs (S).Used and then G.Structs (S).Kind = Waste_Disposal then
+            G.Structs (S).Fill := 90;
+         end if;
+      end loop;
+      Check (Family.Illness_Pct = 70, "Washroom with a full pit: illness deaths at 70 %");
+      G.River := Drought;
+      G.Report (L_Deaths) := 1;
+      G.Short_Pct := 0;
+      Check (Family.Morale_Drop = (15 + 8) / 2, "Prayer Room halves a drought and a death");
+      G.Morale := 70;
+      Family.Year_Morale;
+      Check (G.Morale = 70 - 11 + Family.Morale_Lift and then Family.Morale_Lift >= 5,
+             "morale buffered:" & G.Morale'Image);
+      Sim.New_Game (3, Moderate);
+      G.River := Drought;
+      G.Report (L_Deaths) := 1;
+      G.Short_Pct := 0;
+      Check (Family.Morale_Drop = 23 and then Family.Illness_Pct = 100
+             and then Family.Food_Need = Need0,
+             "without the rooms: full drop, full illness, full rations");
+      Smallholding.Report.Build_Quarters;
+      Check (Smallholding.Report.Len > 300, "F9 text with the Residential Rooms summary");
+   end Rooms;
+
    procedure Unit is
       R : Integer;
       N : Natural := 0;
@@ -499,6 +638,7 @@ procedure Smoke is
       --  Text reports.
       Smallholding.Report.Build_Full;
       Check (Smallholding.Report.Len > 500, "full report text");
+      Rooms;
       Put_Line ("unit ok: " & Img (Checks) & " checks, " & Img (Failed) & " failed");
       if Failed > 0 then
          Set_Exit_Status (Failure);
@@ -592,6 +732,23 @@ procedure Smoke is
       R := Wasm_Api.Sync;
       Put_Line ("Z " & Img (Wasm_Api.Text (5, 0)) & " " & Img (Wasm_Api.Quarter_Stat (2, 1))
                 & " " & Img (Wasm_Api.Quarter_Stat (1, 3)) & " " & Img (Wasm_Api.Get_Quarter_Zone (3)));
+      --  The courtyard rooms: quick-build sites, then an Auto run.
+      R := Wasm_Api.New_Game (13, 1);
+      for K in Structure_Kind'Pos (Sleep_Chamber) .. Structure_Kind'Pos (Prayer_Room) loop
+         declare
+            S : constant Integer := Wasm_Api.Suggest_Site (K);
+            P : constant Integer := Wasm_Api.Place (K, S mod 256, S / 256);
+         begin
+            Put_Line ("R " & Img (K) & " " & Img (S) & " " & Img (P));
+         end;
+      end loop;
+      Line (16#C0A7#);
+      for Y in 1 .. 12 loop
+         R := Wasm_Api.Auto_Year (16#C0A7#);
+      end loop;
+      Line (16#C0A7#);
+      R := Wasm_Api.Sync;
+      Put_Line ("C " & Img (Wasm_Api.Text (5, 0)) & " " & Img (Wasm_Api.Text (2, 0)));
    end Hash_Lines;
 
    procedure Auto_Smoke is

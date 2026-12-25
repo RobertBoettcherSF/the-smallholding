@@ -5,4 +5,5 @@ package Smallholding is
    Version_Major : constant := 0;
    Version_Minor : constant := 1;
    Version_Patch : constant := 3;
+   Version_Build : constant := 1;   --  a fourth number when not 0 (v0.1.3.1)
 end Smallholding;

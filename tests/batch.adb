@@ -56,6 +56,9 @@ begin
          Put_Line ("  year 15: not reached");
       end if;
       Show ("final  ", G.Final);
+      Put_Line ("  rooms: sleep " & Img (Count_Built (Sleep_Chamber)) & ", dining "
+                & Img (Count_Built (Dining_Hall)) & ", washroom " & Img (Count_Built (Washroom))
+                & ", prayer " & Img (Count_Built (Prayer_Room)) & "; morale " & Img (G.Morale));
       if G.Ended = Year_Cap_Reached then
          At_Cap := At_Cap + 1;
       end if;

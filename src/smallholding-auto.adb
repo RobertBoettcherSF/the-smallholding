@@ -5,7 +5,6 @@ with Smallholding.Family;
 with Smallholding.Offices;
 with Smallholding.Economy;
 with Smallholding.Hydraulics;
-with Smallholding.Grid;
 
 package body Smallholding.Auto is
 
@@ -78,40 +77,12 @@ package body Smallholding.Auto is
    --  and the shaduf first look beside the fields of the Irrigation
    --  quarter (SW). Template canal rows and the house yard stay clear.
    function Place_Building (K : Structure_Kind) return Integer is
-      F : constant Positive := Footprint (K);
-      Fields_First : constant Boolean := K in Well | Shaduf;
-      Y : Integer;
+      S : constant Integer := Sim.Suggest_Site (K);
    begin
-      for Pass in 1 .. 2 loop
-         for Part in 1 .. 2 loop
-            for Step in 0 .. Half - 1 loop
-               Y := (if (Part = 1) = Fields_First then Half + 1 + Step
-                     else Half - F - Step);
-               for X in 3 .. 20 loop
-                  declare
-                     Ok : Boolean := True;
-                  begin
-                     for DX in 0 .. F - 1 loop
-                        for DY in 0 .. F - 1 loop
-                           if not Grid.In_Map (X + DX, Y + DY)
-                             or else not Grid.Free (X + DX, Y + DY)
-                             or else (Pass = 1 and then G.Map (X + DX, Y + DY).Plot)
-                             or else Y + DY in 20 .. 21 | 42 | 50 .. 51 | 60
-                             or else (X + DX in 2 .. 9 and then Y + DY in 33 .. 39)
-                           then
-                              Ok := False;
-                           end if;
-                        end loop;
-                     end loop;
-                     if Ok and then Hydraulics.Check_Structure (K, X, Y) = 0 then
-                        return Sim.Place (K, X, Y);
-                     end if;
-                  end;
-               end loop;
-            end loop;
-         end loop;
-      end loop;
-      return E_Occupied;
+      if S < 0 then
+         return S;
+      end if;
+      return Sim.Place (K, S mod 256, S / 256);
    end Place_Building;
 
    --  Tries to lay one template canal; True if it was laid now.
@@ -417,6 +388,27 @@ package body Smallholding.Auto is
       end if;
       if Count_Any (Well) < Integer'Min (6, 1 + G.Irrigated / 300) then
          R := Place_Building (Well);
+      end if;
+      --  Courtyard rooms, one a year, only from a clear grain surplus.
+      if G.Year >= 3 and then Grain > 2 * Family.Food_Need + 1500 then
+         declare
+            Beds : Natural := 0;
+         begin
+            for P in Person_Id loop
+               if Family.Needs_Chamber (P) then
+                  Beds := Beds + 1;
+               end if;
+            end loop;
+            if Count_Any (Washroom) = 0 then
+               R := Place_Building (Washroom);
+            elsif Count_Any (Dining_Hall) = 0 and then Family.Living_Count >= 8 then
+               R := Place_Building (Dining_Hall);
+            elsif Count_Any (Sleep_Chamber) < Integer'Min (4, (Beds + 1) / 2) then
+               R := Place_Building (Sleep_Chamber);
+            elsif Count_Any (Prayer_Room) = 0 and then G.Year >= 8 then
+               R := Place_Building (Prayer_Room);
+            end if;
+         end;
       end if;
       if Count_Any (Waste_Disposal) < 1 + Family.Living_Count / 10 then
          R := Place_Building (Waste_Disposal);

@@ -21,9 +21,20 @@ package Smallholding.Family is
 
    --  Location code for the ledger: 0 Homestead, 1 office building
    --  (Location_Ref = structure), 2 married out (Location_Ref = house),
-   --  3 ancestors.
+   --  3 ancestors, 4 a Sleep Chamber (Location_Ref = the chamber).
    function Location_Code (P : Person_Id) return Natural;
    function Location_Ref (P : Person_Id) return Natural;
+
+   --  Residential courtyard rooms.
+   function Needs_Chamber (P : Person_Id) return Boolean;
+   function Rested return Boolean;          --  every grown member has a bed
+   function Homestead_Dwellers return Natural;
+   function Illness_Pct return Natural;     --  illness deaths, per cent
+   function Morale_Drop return Natural;     --  this year's blows (Prayer halves)
+   function Morale_Lift return Natural;
+   procedure Year_Morale;
+   --  Gives grown members a bed in the built Sleep Chambers (two each).
+   procedure Assign_Chambers;
 
    procedure New_House (Id : out House_Ref);
    procedure Year_Pass (Works_On : Boolean);

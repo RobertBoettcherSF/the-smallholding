@@ -45,11 +45,14 @@ package Smallholding.Hydraulics is
          when Tablet_House | Foremans_Yard | Canal_Gatehouse => 300,
          when Council_Hall => 900, when Food_Dispenser => 30,
          when Waste_Disposal => 25, when Equipment_Room => 300,
-         when Barn => 400, when No_Structure => 0);
+         when Barn => 400, when Sleep_Chamber | Washroom => 60,
+         when Prayer_Room => 80, when Dining_Hall => 120,
+         when No_Structure => 0);
    function Build_Plan (K : Structure_Kind) return Positive is
      (case K is
          when Well => 2, when Homestead => 6, when Granary | Brewery => 4,
          when Sheepfold | Equipment_Room | Barn => 3, when Council_Hall => 10,
+         when Dining_Hall => 2,
          when Tablet_House | Foremans_Yard | Canal_Gatehouse => 5,
          when others => 1);
    function Stage_Of (R : River_Class) return Elev_Band is
@@ -60,6 +63,11 @@ package Smallholding.Hydraulics is
      (case R is
          when Drought => 1200, when Low => 2600, when Normal => 5000,
          when High => 7000, when Destructive => 9000);
+   --  Grain (L) paid when a courtyard room is ordered (others cost none).
+   function Build_Grain (K : Structure_Kind) return Natural is
+     (case K is
+         when Sleep_Chamber | Washroom => 150, when Prayer_Room => 150,
+         when Dining_Hall => 300, when others => 0);
    Well_Yield : constant := 60;
    Well_Radius : constant := 3;
    Shaduf_Radius : constant := 2;

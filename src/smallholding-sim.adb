@@ -214,12 +214,68 @@ package body Smallholding.Sim is
       if Free_Works = 0 then
          return E_Full;
       end if;
+      if Hydraulics.Build_Grain (K) > 0 then
+         if Grain < Hydraulics.Build_Grain (K) then
+            return E_Funds;
+         end if;
+         R := Economy.Take_Grain (Hydraulics.Build_Grain (K));
+      end if;
       Hydraulics.Add_Structure (K, X, Y, Id);
       W := Add_Work (Build_Structure, Id, Hydraulics.Build_Days (K),
                      Hydraulics.Build_Plan (K));
       pragma Assert (W > 0);
       return Id;
    end Place;
+
+   function Suggest_Site (K : Structure_Kind) return Integer is
+      F : constant Positive := Footprint (K);
+      FH : constant Positive := Footprint_H (K);
+      Fields_First : constant Boolean := K in Well | Shaduf;
+      Y : Integer;
+
+      function Bad_Row (Y : Integer) return Boolean is
+        (Y in 20 .. 21 | 42 | 50 .. 51 | 60);
+   begin
+      for Pass in 1 .. 2 loop
+         for Part in 1 .. 2 loop
+            for Step in 0 .. Half - 1 loop
+               Y := (if (Part = 1) = Fields_First then Half + 1 + Step
+                     else Half - FH - Step);
+               for X in 3 .. 20 loop
+                  declare
+                     Ok : Boolean := True;
+                  begin
+                     for DX in 0 .. F - 1 loop
+                        for DY in 0 .. FH - 1 loop
+                           if not Grid.In_Map (X + DX, Y + DY)
+                             or else not Grid.Free (X + DX, Y + DY)
+                             or else (Pass = 1 and then G.Map (X + DX, Y + DY).Plot)
+                             or else Bad_Row (Y + DY)
+                             or else (X + DX in 2 .. 18 and then Y + DY in 33 .. 41)
+                             or else (Grid.In_Map (X + DX, Y + DY - 1)
+                                      and then Home_Part_At (X + DX, Y + DY - 1) = Door)
+                           then
+                              Ok := False;
+                           end if;
+                        end loop;
+                     end loop;
+                     --  A courtyard room keeps the ground before its door clear.
+                     if Ok and then K in Courtyard_Room then
+                        Ok := Grid.In_Map (X + 1, Y + F)
+                          and then Grid.Free (X + 1, Y + F)
+                          and then not G.Map (X + 1, Y + F).Plot
+                          and then not Bad_Row (Y + F);
+                     end if;
+                     if Ok and then Hydraulics.Check_Structure (K, X, Y) = 0 then
+                        return X + 256 * Y;
+                     end if;
+                  end;
+               end loop;
+            end loop;
+         end loop;
+      end loop;
+      return E_Occupied;
+   end Suggest_Site;
 
    function Seg_Ok (S : Integer) return Boolean is
      (S in Seg_Id and then G.Segs (S).Used);
@@ -633,6 +689,21 @@ package body Smallholding.Sim is
       Cleared : Natural;
    begin
       case Home_Part_At (X, Y) is
+         when Room_Floor =>
+            case G.Structs (M.Struct).Kind is
+               when Sleep_Chamber =>
+                  G.Last_Amount := M.Struct;
+                  return 20;   --  resting, checking the sleepers
+               when Dining_Hall =>
+                  G.Last_Amount := G.Morale;
+                  return 21;   --  a meal at the hearth
+               when Washroom =>
+                  G.Last_Amount := Family.Illness_Pct;
+                  return 22;   --  washing up
+               when others =>
+                  G.Last_Amount := G.Morale;
+                  return 23;   --  a quiet prayer
+            end case;
          when Floor =>
             G.Last_Amount := Family.Living_Count;
             return 13;   --  inside the homestead
@@ -900,6 +971,9 @@ package body Smallholding.Sim is
       if G.Ration < 30 then
          G.Gang_Units := G.Gang_Units * 9 / 10;   --  desertion
       end if;
+      if G.Morale < 40 then
+         G.Gang_Units := G.Gang_Units * 85 / 100;   --  low spirits
+      end if;
       Total_Units := G.Family_Units + G.Gang_Units;
       --  Family and hired hands split between the works and the fields.
       G.Works_Units := Total_Units * G.Work_Share / 100;
@@ -1021,6 +1095,7 @@ package body Smallholding.Sim is
       Hydraulics.Silt_Year;
       Crops.Update_Soil;
       Family.Year_Pass (G.Works_Units > 0);
+      Family.Year_Morale;
       Crops.Count_Fields;
       Offices.Check_Unlocks;
       if G.Short_Pct >= 50 then

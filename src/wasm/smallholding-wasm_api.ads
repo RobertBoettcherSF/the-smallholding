@@ -90,6 +90,9 @@ package Smallholding.Wasm_Api is
      with Export, Convention => C, External_Name => "sh_quarter_stat";
    function Quarter_At (X, Y : Integer) return Integer
      with Export, Convention => C, External_Name => "sh_quarter_at";
+   --  A free site for a building kind (Build tool quick-build): X + 256 * Y.
+   function Suggest_Site (K : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_suggest_site";
 
    --  Flat state view: Sync fills it; Ptr gives its byte address and
    --  Off (section) the index of each section (see app.js).

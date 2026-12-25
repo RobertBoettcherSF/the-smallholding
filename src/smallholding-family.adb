@@ -58,7 +58,8 @@ package body Smallholding.Family is
             N := N + Ration_Of (P) * 12;
          end if;
       end loop;
-      return N;
+      --  Communal meals in the Dining Hall waste a tenth less.
+      return (if Count_Built (Dining_Hall) > 0 then N * 90 / 100 else N);
    end Food_Need;
 
    function Living_Count return Natural is
@@ -108,6 +109,8 @@ package body Smallholding.Family is
       return R;
    end Heir_Rank;
 
+   function Office_Ref (P : Person_Id) return Natural;
+
    function Location_Code (P : Person_Id) return Natural is
    begin
       case G.People (P).St is
@@ -115,7 +118,8 @@ package body Smallholding.Family is
          when Married_Out => return 2;
          when Unused => return 3;
          when Living =>
-            return (if Location_Ref (P) /= 0 then 1 else 0);
+            return (if Office_Ref (P) /= 0 then 1
+                    elsif G.People (P).Chamber /= 0 then 4 else 0);
       end case;
    end Location_Code;
 
@@ -129,11 +133,23 @@ package body Smallholding.Family is
          when others => No_Structure);
 
    function Location_Ref (P : Person_Id) return Natural is
-      K : Structure_Kind;
    begin
       case G.People (P).St is
          when Married_Out =>
             return G.People (P).Out_House;
+         when Living =>
+            return (if Office_Ref (P) /= 0 then Office_Ref (P)
+                    else G.People (P).Chamber);
+         when others =>
+            return 0;
+      end case;
+   end Location_Ref;
+
+   --  The office building a family officeholder lives in (0 = none).
+   function Office_Ref (P : Person_Id) return Natural is
+      K : Structure_Kind;
+   begin
+      case G.People (P).St is
          when Living =>
             K := Office_Building (G.People (P).Office);
             if K /= No_Structure then
@@ -149,7 +165,84 @@ package body Smallholding.Family is
          when others =>
             return 0;
       end case;
-   end Location_Ref;
+   end Office_Ref;
+
+   --  Sleep Chambers: grown members other than the Head and the Head's
+   --  spouse, not living at an office building, two to a chamber.
+   function Needs_Chamber (P : Person_Id) return Boolean is
+     (G.People (P).St = Living and then P /= G.Head
+      and then (G.Head = 0 or else G.People (G.Head).Spouse /= P)
+      and then Age (P) >= Adult_Age and then Office_Ref (P) = 0);
+
+   function Rested return Boolean is
+   begin
+      if Count_Built (Sleep_Chamber) = 0 then
+         return False;
+      end if;
+      for P in Person_Id loop
+         if Needs_Chamber (P) and then G.People (P).Chamber = 0 then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Rested;
+
+   function Homestead_Dwellers return Natural is
+      N : Natural := 0;
+   begin
+      for P in Person_Id loop
+         if G.People (P).St = Living and then Location_Ref (P) = 0 then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Homestead_Dwellers;
+
+   function Illness_Pct return Natural is
+      Good_Pit : Boolean := False;
+   begin
+      if Count_Built (Washroom) = 0 then
+         return 100;
+      end if;
+      for S of G.Structs loop
+         if S.Used and then S.Done and then S.Kind = Waste_Disposal
+           and then S.Fill < 60 and then S.Condition >= 50
+         then
+            Good_Pit := True;
+         end if;
+      end loop;
+      return (if Good_Pit then 50 else 70);
+   end Illness_Pct;
+
+   function Morale_Drop return Natural is
+      Deaths : constant Natural := Integer'Min (3, Integer'Max (0, G.Report (L_Deaths)));
+      D : Natural := 0;
+   begin
+      if G.River = Drought then
+         D := D + 15;
+      elsif G.River = Destructive then
+         D := D + 15;
+      end if;
+      D := D + 8 * Deaths;
+      if G.Short_Pct >= 25 then
+         D := D + 10;
+      end if;
+      return (if Count_Built (Prayer_Room) > 0 then D / 2 else D);
+   end Morale_Drop;
+
+   function Morale_Lift return Natural is
+     ((if Count_Built (Dining_Hall) > 0 then 5 else 0)
+      + (if Rested then 5 else 0));
+
+   procedure Year_Morale is
+      M : Integer := G.Morale;
+   begin
+      if M < 70 then
+         M := Integer'Min (70, M + 5);   --  spirits recover
+      end if;
+      M := M - Morale_Drop + Morale_Lift;
+      G.Morale := Clamp (M, 0, 100);
+   end Year_Morale;
 
    procedure New_House (Id : out House_Ref) is
       N, E : Natural;
@@ -362,6 +455,11 @@ package body Smallholding.Family is
    procedure Year_Pass (Works_On : Boolean) is
       Hungry : constant Boolean := G.Short_Pct >= 25;
       Head_Died : Boolean := False;
+      Rest : constant Boolean := Rested;
+      Crowded : constant Boolean := Homestead_Dwellers > 12;
+      Ill_Pct : constant Natural := Illness_Pct;
+      Birth_Pct : constant Natural :=
+        15 + (if Rest then 3 else 0) - (if G.Morale < 40 then 3 else 0);
    begin
       --  Health.
       for P in Person_Id loop
@@ -381,6 +479,11 @@ package body Smallholding.Family is
                if Age (P) >= 60 then
                   H := H - 3;
                end if;
+               if Rest then
+                  H := H + 3;
+               elsif Crowded and then Location_Ref (P) = 0 then
+                  H := H - 3;   --  too many under one roof
+               end if;
                G.People (P).Health := Clamp (H, 5, 100);
             end;
          end if;
@@ -390,14 +493,17 @@ package body Smallholding.Family is
          if At_Home (P) then
             declare
                A : constant Integer := Age (P);
-               Base : constant Natural :=
+               Base0 : constant Natural :=
                  (if A < 5 then 40 elsif A < 16 then 8 elsif A < 50 then 8
                   elsif A < 60 then 25 elsif A < 70 then 60
                   elsif A < 80 then 140 else 300);
+               --  The Washroom cuts illness (not old age).
+               Base : constant Natural :=
+                 (if A >= 60 then Base0 else Base0 * Ill_Pct / 100);
                Hun : constant Natural := (if Hungry then 30 else 0);
                Epi : constant Natural :=
                  (if G.Epidemic_Now then (if G.Short_Pct = 0 then 40 else 80)
-                  else 0);
+                  else 0) * Ill_Pct / 100;
                Inj : constant Natural :=
                  (if Works_On and then not G.People (P).Female
                     and then A in 16 .. 59
@@ -512,7 +618,7 @@ package body Smallholding.Family is
            and then At_Home (G.People (M).Spouse)
            and then Living_Count < 30
            and then not Hungry
-           and then Chance (15)
+           and then Chance (Birth_Pct)
          then
             declare
                C : constant Person_Ref := Free_Slot;
@@ -600,6 +706,58 @@ package body Smallholding.Family is
    function Rank_Code (P : Person_Id) return Natural is
      (Rank_Kind'Pos (Rank_Of (P)));
 
+   procedure Assign_Chambers is
+      Beds : array (Struct_Id) of Natural := [others => 0];
+
+      function Free_Chamber (Need : Natural) return Natural is
+      begin
+         for C in Struct_Id loop
+            if G.Structs (C).Used and then G.Structs (C).Done
+              and then G.Structs (C).Kind = Sleep_Chamber
+              and then Beds (C) + Need <= 2
+            then
+               return C;
+            end if;
+         end loop;
+         return 0;
+      end Free_Chamber;
+   begin
+      for P in Person_Id loop
+         G.People (P).Chamber := 0;
+      end loop;
+      --  Couples first, together; then single grown members.
+      for P in Person_Id loop
+         declare
+            Sp : constant Person_Ref := G.People (P).Spouse;
+            C : Natural;
+         begin
+            if Needs_Chamber (P) and then G.People (P).Chamber = 0
+              and then Sp /= 0 and then Needs_Chamber (Sp)
+              and then G.People (Sp).Chamber = 0
+            then
+               C := Free_Chamber (2);
+               if C /= 0 then
+                  G.People (P).Chamber := C;
+                  G.People (Sp).Chamber := C;
+                  Beds (C) := 2;
+               end if;
+            end if;
+         end;
+      end loop;
+      for P in Person_Id loop
+         if Needs_Chamber (P) and then G.People (P).Chamber = 0 then
+            declare
+               C : constant Natural := Free_Chamber (1);
+            begin
+               if C /= 0 then
+                  G.People (P).Chamber := C;
+                  Beds (C) := Beds (C) + 1;
+               end if;
+            end;
+         end if;
+      end loop;
+   end Assign_Chambers;
+
    procedure Place_At_Home is
       S : constant Struct_Ref := Home_Struct;
       type Offs is array (1 .. 8) of Integer;
@@ -657,6 +815,22 @@ package body Smallholding.Family is
       for P in Person_Id loop
          G.People (P).Pos_X := 0;
          G.People (P).Pos_Y := 0;
+      end loop;
+      Assign_Chambers;
+      --  The first resident of each chamber rests on the bed tile.
+      for P in Person_Id loop
+         declare
+            C : constant Natural := G.People (P).Chamber;
+         begin
+            if C /= 0 and then G.People (P).St = Living
+              and then Person_At (G.Structs (C).X + 1, G.Structs (C).Y + 1) = 0
+              and then not (G.Player_X = G.Structs (C).X + 1
+                            and then G.Player_Y = G.Structs (C).Y + 1)
+            then
+               G.People (P).Pos_X := G.Structs (C).X + 1;
+               G.People (P).Pos_Y := G.Structs (C).Y + 1;
+            end if;
+         end;
       end loop;
       if S = 0 then
          return;

@@ -203,7 +203,10 @@ package body Smallholding.Hydraulics is
       if (K = Homestead and then Count >= 1)
         or else (K in Well | Shaduf | Waste_Disposal | Food_Dispenser
                  and then Count >= 8)
-        or else (K in Council_Hall | Equipment_Room | Barn and then Count >= 1)
+        or else (K in Council_Hall | Equipment_Room | Barn | Dining_Hall
+                 | Prayer_Room and then Count >= 1)
+        or else (K = Washroom and then Count >= 2)
+        or else (K = Sleep_Chamber and then Count >= 8)
         or else (K in Granary | Brewery | Sheepfold and then Count >= 4)
         or else (K in Tablet_House | Foremans_Yard | Canal_Gatehouse
                  and then Count >= 1)

@@ -205,6 +205,13 @@ package body Smallholding.Wasm_Api is
       View (51) := G.Tend_Bonus;
       View (52) := Economy.Dairy_Food;
       View (53) := N_Goods;
+      View (54) := G.Morale;
+      View (55) := B (Family.Rested);
+      View (56) := Family.Illness_Pct;
+      View (57) := Family.Morale_Drop;
+      View (58) := Family.Morale_Lift;
+      View (59) := Family.Homestead_Dwellers;
+      View (60) := Family.Food_Need;
       --  Tiles: w0 flags, w1 water | need << 16, w2 salinity | seg << 8 |
       --  struct << 16, w3 yield | palm age << 16.
       for X in Coord loop
@@ -431,6 +438,10 @@ package body Smallholding.Wasm_Api is
    function Quarter_Stat (Q, S : Integer) return Integer is
      (if Q in 0 .. 3 and then S in 0 .. Zones.Quarter_Stat'Pos (Zones.Quarter_Stat'Last)
       then Zones.Stat (Quarter'Val (Q), Zones.Quarter_Stat'Val (S)) else -1);
+   function Suggest_Site (K : Integer) return Integer is
+     (if K in Structure_Kind'Pos (Well) .. Structure_Kind'Pos (Structure_Kind'Last)
+      then Sim.Suggest_Site (Structure_Kind'Val (K)) else E_Occupied);
+
    function Quarter_At (X, Y : Integer) return Integer is
      (if X in Coord and then Y in Coord
       then Quarter'Pos (Zones.Quarter_Of (X, Y)) else -1);

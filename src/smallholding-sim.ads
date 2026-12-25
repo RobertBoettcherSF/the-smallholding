@@ -17,6 +17,10 @@ package Smallholding.Sim is
    function Plan_Canal (T : Tier; X0, Y0, X1, Y1 : Integer; Parent : Integer)
      return Integer;
    function Place (K : Structure_Kind; X, Y : Integer) return Integer;
+   --  A free building site for K: X + 256 * Y, or E_Occupied. Most kinds
+   --  are searched in the Residential quarter outward from the compound;
+   --  wells and the shaduf first beside the Irrigation fields.
+   function Suggest_Site (K : Structure_Kind) return Integer;
    function Fit (S : Integer; W : Work_Kind) return Integer;
    function Set_Inlet (S : Integer; V : Gate_Setting) return Integer;
    function Set_Share (S : Integer; P : Integer) return Integer;

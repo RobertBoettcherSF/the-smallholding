@@ -61,7 +61,10 @@ package Smallholding.Types is
    type Structure_Kind is
      (No_Structure, Well, Shaduf, Homestead, Granary, Brewery, Sheepfold,
       Tablet_House, Foremans_Yard, Canal_Gatehouse, Council_Hall,
-      Food_Dispenser, Waste_Disposal, Equipment_Room, Barn);
+      Food_Dispenser, Waste_Disposal, Equipment_Room, Barn,
+      Sleep_Chamber, Dining_Hall, Washroom, Prayer_Room);
+   --  The residential courtyard rooms (closed hulls, south door).
+   subtype Courtyard_Room is Structure_Kind range Sleep_Chamber .. Prayer_Room;
    type River_Class is (Drought, Low, Normal, High, Destructive);
    type Band is (Soft, Moderate, Harsh);
    type Good is
@@ -222,7 +225,7 @@ package Smallholding.Types is
    --  its east wall, and the Barn (5 x 3 floor) sharing the Equipment
    --  Room's east wall. Doors are + shut or / open.
    type Home_Part is
-     (Not_Home, Wall, Door, Floor, Equip_Floor, Barn_Floor, Rack);
+     (Not_Home, Wall, Door, Floor, Equip_Floor, Barn_Floor, Rack, Room_Floor);
    type Struct_Array is array (Struct_Id) of Structure;
 
    type Person is record
@@ -250,6 +253,7 @@ package Smallholding.Types is
       Spent_Yr     : Amount := 0;
       Spent_Life   : Amount := 0;
       Pos_X, Pos_Y : Natural := 0;     --  where they stand on the map (0 = away)
+      Chamber      : Natural := 0;     --  Sleep Chamber structure they sleep in (0 = none)
    end record;
    type People_Array is array (Person_Id) of Person;
 
@@ -383,6 +387,7 @@ package Smallholding.Types is
       Poultry      : Natural := 0;           --  laying ducks and hens in the Barn
       Gear         : Gear_Kind := Hands_Free; --  what the @ carries
       Tend_Bonus   : Natural := 0;           --  barn tended this year (per cent)
+      Morale       : Natural range 0 .. 100 := 70;   --  household and worker morale
       Zones        : Zone_Array := Default_Zones;            --  zone of each quarter
    end record;
 

@@ -50,6 +50,7 @@ package body Smallholding.State is
       G.Poultry := 0;
       G.Gear := Hands_Free;
       G.Tend_Bonus := 0;
+      G.Morale := 70;
       for I in G.Founder'Range loop
          G.Founder (I) := ' ';
       end loop;
@@ -186,6 +187,20 @@ package body Smallholding.State is
       return N;
    end Count_Built;
 
+   function Chamber_No (S : Struct_Ref) return Natural is
+      N : Natural := 0;
+   begin
+      if S = 0 then
+         return 0;
+      end if;
+      for K in 1 .. S loop
+         if G.Structs (K).Used and then G.Structs (K).Kind = Sleep_Chamber then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Chamber_No;
+
    function Home_Struct return Struct_Ref is
    begin
       for S in Struct_Id loop
@@ -220,6 +235,7 @@ package body Smallholding.State is
       S := G.Map (X, Y).Struct;
       if S = 0 or else not G.Structs (S).Done
         or else G.Structs (S).Kind not in Homestead | Equipment_Room | Barn
+                                        | Courtyard_Room
       then
          return Not_Home;
       end if;
@@ -245,6 +261,19 @@ package body Smallholding.State is
             else
                return Wall;
             end if;
+         when Courtyard_Room =>
+            --  A closed hull: walls, a door on the south wall, floor inside.
+            declare
+               F : constant Positive := Footprint (G.Structs (S).Kind);
+            begin
+               if DX in 1 .. F - 2 and then DY in 1 .. F - 2 then
+                  return Room_Floor;
+               elsif DY = F - 1 and then DX = 1 then
+                  return Door;
+               else
+                  return Wall;
+               end if;
+            end;
          when others =>
             --  The Barn: its west wall is the Equipment Room's east wall.
             if DX in 0 .. 4 and then DY in 1 .. 3 then
@@ -356,7 +385,7 @@ package body Smallholding.State is
             Fold (H, P.Spouse + 128 * Office_Kind'Pos (P.Office));
             Fold (H, P.Earned_Life);
             Fold (H, P.Spent_Life);
-            Fold (H, P.Pos_X + 128 * P.Pos_Y);
+            Fold (H, P.Pos_X + 128 * P.Pos_Y + 16384 * P.Chamber);
          end if;
       end loop;
       for O of G.Offices loop
@@ -375,7 +404,7 @@ package body Smallholding.State is
       Fold (H, G.Debt);
       Fold (H, G.Player_X + 128 * G.Player_Y);
       Fold (H, G.Goats + 256 * G.Poultry + 65536 * Gear_Kind'Pos (G.Gear));
-      Fold (H, G.Tend_Bonus);
+      Fold (H, G.Tend_Bonus + 1024 * G.Morale);
       for Q in Quarter loop
          Fold (H, Zone_Kind'Pos (G.Zones (Q)) + 8 * Quarter'Pos (Q));
       end loop;
