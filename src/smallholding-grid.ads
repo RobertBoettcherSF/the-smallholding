@@ -17,7 +17,7 @@ package Smallholding.Grid is
 
    --  The starting strip beside the levee stays clean of pockets.
    function In_Start (X, Y : Integer) return Boolean is
-     (X <= 21 and then Y in 32 .. 52);
+     (X <= 21 and then Y in 32 .. 61);
 
    --  Deterministic terrain from the state PRNG: river on the west edge,
    --  levee, alluvium, backswamp marsh, salt flat, steppe to the east.

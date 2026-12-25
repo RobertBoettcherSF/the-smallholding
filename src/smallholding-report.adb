@@ -4,6 +4,7 @@ with Smallholding.Names;
 with Smallholding.Sim;
 with Smallholding.Family;
 with Smallholding.Offices;
+with Smallholding.Zones;
 
 package body Smallholding.Report is
 
@@ -253,6 +254,57 @@ package body Smallholding.Report is
       end case;
    end Put_Chron;
 
+   procedure Put_Zone (Z : Zone_Kind) is
+   begin
+      Put (case Z is
+              when Residential_Zone => "Residential",
+              when Irrigation_Zone => "Irrigation",
+              when Pasture_Zone => "Pasture",
+              when Reclamation_Zone => "Reclamation",
+              when Reserve_Zone => "Reserve");
+   end Put_Zone;
+
+   procedure Put_Quarters is
+      S : Zones.Stat_Array;
+   begin
+      Put ("Quarters (four 42 x 42 zones)");
+      NL;
+      for Q in Quarter loop
+         Zones.Survey (Q, S);
+         Put ("  ");
+         Put (case Q is
+                 when Q_NW => "NW (x 0-41, y 0-41)",
+                 when Q_NE => "NE (x 42-83, y 0-41)",
+                 when Q_SW => "SW (x 0-41, y 42-83)",
+                 when Q_SE => "SE (x 42-83, y 42-83)");
+         Put (" ");
+         Put_Zone (G.Zones (Q));
+         Put (": irrigated ");
+         Put_Int (S (Zones.St_Irrigated));
+         Put (", planted ");
+         Put_Int (S (Zones.St_Planted));
+         Put (", plots ");
+         Put_Int (S (Zones.St_Plots));
+         Put (", buildings ");
+         Put_Int (S (Zones.St_Buildings));
+         Put (", canal tiles ");
+         Put_Int (S (Zones.St_Canal_Tiles));
+         Put (", avg salinity ");
+         Put_Int (S (Zones.St_Avg_Salt));
+         Put ("%, salt flats ");
+         Put_Int (S (Zones.St_Salt_Flats));
+         Put (", marshes ");
+         Put_Int (S (Zones.St_Marshes));
+         NL;
+      end loop;
+   end Put_Quarters;
+
+   procedure Build_Quarters is
+   begin
+      Clear;
+      Put_Quarters;
+   end Build_Quarters;
+
    procedure Build_Full is
    begin
       Clear;
@@ -284,6 +336,7 @@ package body Smallholding.Report is
          end case;
          Kv_Value (Sim.Score (I));
       end loop;
+      Put_Quarters;
       if G.Have_Y15 then
          Summary_Block ("First performance report (year 15)", G.Y15);
       end if;

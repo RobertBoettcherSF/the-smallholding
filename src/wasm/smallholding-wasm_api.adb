@@ -10,6 +10,7 @@ with Smallholding.Crops;
 with Smallholding.Hydraulics;
 with Smallholding.Report;
 with Smallholding.Names;
+with Smallholding.Zones;
 
 package body Smallholding.Wasm_Api is
 
@@ -37,7 +38,9 @@ package body Smallholding.Wasm_Api is
    O_Works  : constant := O_Stores + 10;
    O_Chron  : constant := O_Works + Max_Works * Work_W;
    O_Score  : constant := O_Chron + Max_Chron * Chron_W;
-   View_Len : constant := O_Score + 16;
+   Quart_W  : constant := 10;
+   O_Quart  : constant := O_Score + 16;
+   View_Len : constant := O_Quart + 4 * Quart_W;
 
    type View_Array is array (0 .. View_Len - 1) of Integer;
    View : View_Array;
@@ -360,6 +363,19 @@ package body Smallholding.Wasm_Api is
       for K in Sim.Score_Item loop
          View (O_Score + Sim.Score_Item'Pos (K)) := Sim.Score (K);
       end loop;
+      --  Quarters: zone, then the stats in Quarter_Stat order.
+      for Q in Quarter loop
+         declare
+            S : Zones.Stat_Array;
+         begin
+            Zones.Survey (Q, S);
+            I := O_Quart + Quarter'Pos (Q) * Quart_W;
+            View (I) := Zone_Kind'Pos (G.Zones (Q));
+            for K in Zones.Quarter_Stat loop
+               View (I + 1 + Zones.Quarter_Stat'Pos (K)) := S (K);
+            end loop;
+         end;
+      end loop;
       return View_Len;
    end Sync;
 
@@ -371,7 +387,8 @@ package body Smallholding.Wasm_Api is
          when 3 => O_Strs, when 4 => O_People, when 5 => O_Houses,
          when 6 => O_Offs, when 7 => O_Report, when 8 => O_Stores,
          when 9 => O_Works, when 10 => O_Chron, when 11 => O_Score,
-         when 12 => View_Len, when 13 => N_Lines, when others => -1);
+         when 12 => View_Len, when 13 => N_Lines, when 14 => O_Quart,
+         when others => -1);
 
    function Text (Kind, Arg : Integer) return Integer is
    begin
@@ -387,11 +404,23 @@ package body Smallholding.Wasm_Api is
          when 4 =>
             Report.Clear;
             Report.Put_Label (Natural'Max (0, Arg));
+         when 5 => Report.Build_Quarters;
          when others =>
             Report.Clear;
       end case;
       return Report.Len;
    end Text;
+
+   function Set_Quarter_Zone (Q, Z : Integer) return Integer is
+     (Sim.Set_Quarter_Zone (Q, Z));
+   function Get_Quarter_Zone (Q : Integer) return Integer is
+     (Sim.Get_Quarter_Zone (Q));
+   function Quarter_Stat (Q, S : Integer) return Integer is
+     (if Q in 0 .. 3 and then S in 0 .. Zones.Quarter_Stat'Pos (Zones.Quarter_Stat'Last)
+      then Zones.Stat (Quarter'Val (Q), Zones.Quarter_Stat'Val (S)) else -1);
+   function Quarter_At (X, Y : Integer) return Integer is
+     (if X in Coord and then Y in Coord
+      then Quarter'Pos (Zones.Quarter_Of (X, Y)) else -1);
 
    function Text_Ptr return Integer is (To_Int (Report.Buf'Address));
 

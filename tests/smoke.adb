@@ -16,6 +16,7 @@ with Smallholding.Events;
 with Smallholding.Report;
 with Smallholding.Wasm_Api;
 with Smallholding.Names;
+with Smallholding.Zones;
 
 procedure Smoke is
    use Smallholding;
@@ -102,7 +103,7 @@ procedure Smoke is
       R := Sim.Set_Regulator (2, Raise_Head);
       Check (R = 0, "fitted regulator takes a setting");
       Hydraulics.Solve_Flow (1200);
-      Check (G.Map (11, 37).Water > 0, "a raised regulator waters alluvium in drought");
+      Check (G.Map (11, 46).Water > 0, "a raised regulator waters alluvium in drought");
       --  Ration slider bounds.
       Check (Sim.Set_Ration (10) = 20 and then Sim.Set_Ration (99) = 60
              and then Sim.Set_Ration (40) = 40, "ration slider 20 .. 60, default 40");
@@ -112,13 +113,114 @@ procedure Smoke is
       Check (R > 0, "granary placed on free levee");
       Check (Sim.Place (Well, 4, 21) = E_Occupied, "well cannot overlap granary");
       Check (Sim.Place (Shaduf, 30, 70) = E_Adjacent, "shaduf must stand beside a canal");
-      Check (Sim.Place (Shaduf, 5, 43) > 0, "shaduf beside the primary");
+      Check (Sim.Place (Shaduf, 5, 52) > 0, "shaduf beside the primary");
       Check (Sim.Plan_Canal (Secondary, 30, 70, 30, 60, 0) = E_Parent,
              "secondary needs a parent");
       Check (Sim.Plan_Canal (Primary, 20, 5, 30, 5, 0) = E_Head,
              "a root primary starts at the river");
       R := Sim.Plan_Canal (Secondary, 12, 40, 12, 30, 1);
-      Check (R = E_Occupied or else R > 0, "secondary from the primary");
+      Check (R = E_Zone, "no secondary canal in the Residential quarter, got" & Img (R));
+      R := Sim.Plan_Canal (Secondary, 12, 52, 12, 70, 1);
+      Check (R = E_Occupied or else R > 0, "secondary from the primary in the Irrigation quarter");
+      --  Four 42 x 42 quarters.
+      Sim.New_Game (1, Moderate);
+      Check (Zones.Quarter_Of (0, 0) = Q_NW and then Zones.Quarter_Of (41, 41) = Q_NW
+             and then Zones.Quarter_Of (42, 41) = Q_NE and then Zones.Quarter_Of (41, 42) = Q_SW
+             and then Zones.Quarter_Of (42, 42) = Q_SE and then Zones.Quarter_Of (83, 83) = Q_SE
+             and then Zones.Quarter_Of (83, 0) = Q_NE and then Zones.Quarter_Of (0, 83) = Q_SW,
+             "quarter lookup splits at 41 | 42");
+      Check (Zones.Get_Quarter_Zone (Q_NW) = Residential_Zone
+             and then Zones.Get_Quarter_Zone (Q_NE) = Reclamation_Zone
+             and then Zones.Get_Quarter_Zone (Q_SW) = Irrigation_Zone
+             and then Zones.Get_Quarter_Zone (Q_SE) = Pasture_Zone,
+             "default zones: NW Residential, NE Reclamation, SW Irrigation, SE Pasture");
+      declare
+         Home_Ok, Fields_Ok : Boolean := True;
+      begin
+         for S of G.Structs loop
+            if S.Used then
+               for DX in 0 .. Footprint (S.Kind) - 1 loop
+                  for DY in 0 .. Footprint (S.Kind) - 1 loop
+                     if (S.Kind /= Well) /= (Zones.Quarter_Of (S.X + DX, S.Y + DY) = Q_NW) then
+                        Home_Ok := False;
+                     end if;
+                  end loop;
+               end loop;
+            end if;
+         end loop;
+         for X in Coord loop
+            for Y in Coord loop
+               if (G.Map (X, Y).Plot or else G.Map (X, Y).Canal /= No_Canal)
+                 and then Zones.Quarter_Of (X, Y) /= Q_SW
+               then
+                  Fields_Ok := False;
+               end if;
+            end loop;
+         end loop;
+         Check (Home_Ok, "homestead, dispenser and waste pit wholly in NW; the well in SW");
+         Check (Fields_Ok, "every starting plot and canal lies in SW");
+      end;
+      Check ((for all Q in Quarter => Zones.Stat (Q, Zones.St_Tiles) = 42 * 42),
+             "each quarter holds 42 x 42 tiles");
+      Check (Zones.Stat (Q_SW, Zones.St_Plots) > 150 and then Zones.Stat (Q_SW, Zones.St_Planted) > 120
+             and then Zones.Stat (Q_NW, Zones.St_Plots) = 0 and then Zones.Stat (Q_NE, Zones.St_Plots) = 0,
+             "plots counted per quarter, SW" & Img (Zones.Stat (Q_SW, Zones.St_Plots)));
+      Check (Zones.Stat (Q_NW, Zones.St_Buildings) = 3 and then Zones.Stat (Q_SW, Zones.St_Buildings) = 1,
+             "buildings counted per quarter");
+      Check (Zones.Stat (Q_SW, Zones.St_Canal_Tiles) > 0 and then Zones.Stat (Q_NE, Zones.St_Canal_Tiles) = 0,
+             "canal tiles counted per quarter");
+      Check (Zones.Stat (Q_NE, Zones.St_Avg_Salt) > Zones.Stat (Q_SW, Zones.St_Avg_Salt)
+             and then Zones.Stat (Q_NE, Zones.St_Salt_Flats) + Zones.Stat (Q_SE, Zones.St_Salt_Flats) > 0
+             and then Zones.Stat (Q_NE, Zones.St_Marshes) + Zones.Stat (Q_SE, Zones.St_Marshes) > 0,
+             "the eastern quarters are saltier, with flats and marshes");
+      Crops.Sow;
+      Sim.Survey;
+      Hydraulics.Solve_Flow (5000);
+      declare
+         Sum : Natural := 0;
+      begin
+         for Q in Quarter loop
+            Sum := Sum + Zones.Stat (Q, Zones.St_Irrigated);
+         end loop;
+         Check (Sum > 0 and then Sum = Zones.Stat (Q_SW, Zones.St_Irrigated),
+                "irrigated tiles all in SW:" & Img (Sum));
+      end;
+      Check (Sim.Place (Granary, 22, 64) = E_Zone, "no granary in the Irrigation quarter");
+      Check (Sim.Place (Well, 22, 64) > 0, "a well suits the Irrigation quarter");
+      Check (Sim.Place (Sheepfold, 50, 60) > 0, "a sheepfold suits the Pasture quarter");
+      Check (Sim.Place (Brewery, 50, 66) = E_Zone, "no brewery on the pasture");
+      Check (Sim.Place (Granary, 12, 10) > 0, "a granary in the Residential quarter");
+      Check (Sim.Reclaim (24, 10, 26, 12) = E_Zone, "no new plots in the Residential quarter");
+      Check (Sim.Reclaim (24, 66, 26, 68) > 0, "new plots in the Irrigation quarter");
+      declare
+         H0 : constant Unsigned_64 := Hash;
+      begin
+         Check (Sim.Set_Quarter_Zone (0, 1) = 1 and then Sim.Get_Quarter_Zone (0) = 1
+                and then Zones.Zone_At (10, 10) = Irrigation_Zone, "NW rezoned to Irrigation");
+         Check (Hash /= H0, "the zone is part of the state hash");
+      end;
+      Check (Sim.Reclaim (24, 10, 26, 12) > 0, "rezoned NW takes new plots");
+      Check (Sim.Place (Brewery, 14, 4) = E_Zone, "rezoned NW refuses a brewery");
+      Check (Sim.Set_Quarter_Zone (0, 0) = 0 and then Zones.Get_Quarter_Zone (Q_NW) = Residential_Zone,
+             "NW back to Residential");
+      Check (Sim.Set_Quarter_Zone (4, 0) = E_Bounds and then Sim.Set_Quarter_Zone (0, 9) = E_Unknown
+             and then Sim.Get_Quarter_Zone (7) = E_Bounds, "zone setter bounds");
+      Check (Sim.Set_Quarter_Zone (3, 4) = 4 and then Sim.Place (Well, 60, 70) = E_Zone,
+             "a Reserve quarter takes nothing new");
+      Smallholding.Report.Build_Quarters;
+      declare
+         Txt : constant String := Smallholding.Report.Buf (1 .. Smallholding.Report.Len);
+         Found : Boolean := False;
+      begin
+         for I in Txt'First .. Txt'Last - 14 loop
+            if Txt (I .. I + 14) = "NE (x 42-83, y " then
+               Found := True;
+            end if;
+         end loop;
+         Check (Found and then Wasm_Api.Quarter_Stat (2, 3) = Zones.Stat (Q_SW, Zones.St_Plots)
+                and then Wasm_Api.Quarter_At (41, 42) = 2 and then Wasm_Api.Get_Quarter_Zone (3) = 4,
+                "quarter report lines and wasm getters");
+      end;
       --  Partial protection.
       Check (Events.Protect (100, 100) = 25, "protection never cancels an event");
       --  Avatar, Food Dispenser and Waste Disposal.
@@ -339,6 +441,20 @@ procedure Smoke is
       Line (16#70110#);
       R := Wasm_Api.Sync;
       Put_Line ("T " & Img (Wasm_Api.Text (2, 0)) & " " & Img (Wasm_Api.Text (3, 64)));
+      --  Rezoning the quarters, then an Auto run.
+      R := Wasm_Api.New_Game (7, 1);
+      R := Wasm_Api.Set_Quarter_Zone (1, 1);
+      R := Wasm_Api.Set_Quarter_Zone (3, 4);
+      R := Wasm_Api.Reclaim (44, 10, 47, 13);
+      R := Wasm_Api.Place (2, 50, 60);
+      Line (16#20E5#);
+      for Y in 1 .. 15 loop
+         R := Wasm_Api.Auto_Year (16#20E5#);
+      end loop;
+      Line (16#20E5#);
+      R := Wasm_Api.Sync;
+      Put_Line ("Z " & Img (Wasm_Api.Text (5, 0)) & " " & Img (Wasm_Api.Quarter_Stat (2, 1))
+                & " " & Img (Wasm_Api.Quarter_Stat (1, 3)) & " " & Img (Wasm_Api.Get_Quarter_Zone (3)));
    end Hash_Lines;
 
    procedure Auto_Smoke is

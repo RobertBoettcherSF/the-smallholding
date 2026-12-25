@@ -28,6 +28,11 @@ package Smallholding.Sim is
    function Plant (X0, Y0, X1, Y1 : Integer; C : Crop) return Integer;
    function Set_Gangs (N : Integer) return Integer;
    function Set_Ration (L : Integer) return Integer;
+   --  Zoning: quarter 0 NW, 1 NE, 2 SW, 3 SE; zone 0 Residential,
+   --  1 Irrigation, 2 Pasture, 3 Reclamation, 4 Reserve. New canals,
+   --  reclaimed plots and buildings must suit the quarter's zone (E_Zone).
+   function Set_Quarter_Zone (Q, Z : Integer) return Integer;
+   function Get_Quarter_Zone (Q : Integer) return Integer;
    function Set_Work_Share (P : Integer) return Integer;
    function Appoint (O : Real_Office; P : Integer) return Integer;
    function Dismiss (O : Real_Office) return Integer;

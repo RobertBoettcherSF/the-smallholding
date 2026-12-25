@@ -73,14 +73,21 @@ package body Smallholding.Auto is
       return N;
    end Count_Any;
 
-   --  A building site on the levee band, off the template canal rows.
+   --  A building site on the west bands. Most buildings belong to the
+   --  Residential quarter (NW), searched outward from the house; wells
+   --  and the shaduf first look beside the fields of the Irrigation
+   --  quarter (SW). Template canal rows and the house yard stay clear.
    function Place_Building (K : Structure_Kind) return Integer is
       F : constant Positive := Footprint (K);
+      Fields_First : constant Boolean := K in Well | Shaduf;
+      Y : Integer;
    begin
       for Pass in 1 .. 2 loop
-         for Y in 14 .. 70 - F loop
-            for X in 3 .. 9 loop
-               if Y + F - 1 < 40 or else Y > 50 then
+         for Part in 1 .. 2 loop
+            for Step in 0 .. Half - 1 loop
+               Y := (if (Part = 1) = Fields_First then Half + 1 + Step
+                     else Half - F - Step);
+               for X in 3 .. 20 loop
                   declare
                      Ok : Boolean := True;
                   begin
@@ -89,7 +96,8 @@ package body Smallholding.Auto is
                            if not Grid.In_Map (X + DX, Y + DY)
                              or else not Grid.Free (X + DX, Y + DY)
                              or else (Pass = 1 and then G.Map (X + DX, Y + DY).Plot)
-                             or else Y + DY in 9 .. 12 | 71 .. 74
+                             or else Y + DY in 20 .. 21 | 42 | 50 .. 51 | 60
+                             or else (X + DX in 2 .. 9 and then Y + DY in 33 .. 39)
                            then
                               Ok := False;
                            end if;
@@ -99,7 +107,7 @@ package body Smallholding.Auto is
                         return Sim.Place (K, X, Y);
                      end if;
                   end;
-               end if;
+               end loop;
             end loop;
          end loop;
       end loop;
@@ -130,51 +138,60 @@ package body Smallholding.Auto is
       return False;
    end Try;
 
+   --  The canal template follows the zoning: the main primary along
+   --  Y 50 feeds secondaries and tertiaries wholly inside the Irrigation
+   --  quarter (SW); later a northern trunk crosses the Residential quarter
+   --  to open the Reclamation quarter (NE). Canals the zones refuse are
+   --  simply not laid.
    procedure Expand (Budget_In : Integer) is
       Budget : Integer := Budget_In;
       Done_Any : Boolean;
       pragma Unreferenced (Done_Any);
-      type Cols is array (1 .. 6) of Coord;
-      Sec : constant Cols := [24, 32, 40, 48, 56, 64];
-      type Rows is array (1 .. 4) of Coord;
-      North_T : constant Rows := [38, 33, 28, 23];
-      South_T : constant Rows := [45, 50, 55, 60];
+      type Cols is array (1 .. 3) of Coord;
+      Sec : constant Cols := [22, 30, 38];
+      type Rows is array (1 .. 6) of Coord;
+      South_T : constant Rows := [54, 59, 64, 69, 74, 79];
+      type Rows5 is array (1 .. 5) of Coord;
+      South_D : constant Rows5 := [56, 61, 66, 71, 76];
+      type Cols2 is array (1 .. 3) of Coord;
+      NE_Sec : constant Cols2 := [44, 52, 60];
       type Rows3 is array (1 .. 3) of Coord;
-      North_D : constant Rows3 := [36, 31, 26];
-      South_D : constant Rows3 := [47, 52, 57];
-      Field_X : constant Cols := [8, 14, 20, 26, 32, 38];
+      NE_South : constant Rows3 := [25, 30, 35];
+      NE_North : constant Rows3 := [16, 11, 6];
+      E : Coord;
    begin
-      Done_Any := Try (Drain, 7, 51, 19, 51, -1, 0, Budget);
-      Done_Any := Try (Primary, 19, 41, 34, 41, 18, 41, Budget);
-      Done_Any := Try (Drain, 7, 32, 19, 32, -1, 0, Budget);
-      Done_Any := Try (Primary, 35, 41, 50, 41, 34, 41, Budget);
-      Done_Any := Try (Primary, 51, 41, 66, 41, 50, 41, Budget);
+      Done_Any := Try (Drain, 7, 60, 19, 60, -1, 0, Budget);
+      Done_Any := Try (Primary, 19, 50, 34, 50, 18, 50, Budget);
+      Done_Any := Try (Drain, 7, 42, 19, 42, -1, 0, Budget);
+      Done_Any := Try (Primary, 35, 50, 41, 50, 34, 50, Budget);
       for XS of Sec loop
-         Done_Any := Try (Secondary, XS, 40, XS, 21, XS, 41, Budget);
-         Done_Any := Try (Secondary, XS, 43, XS, 62, XS, 42, Budget);
+         E := Integer'Min (XS + 7, Half - 1);
+         Done_Any := Try (Secondary, XS, 52, XS, 82, XS, 51, Budget);
+         Done_Any := Try (Secondary, XS, 49, XS, 43, XS, 50, Budget);
+         Done_Any := Try (Tertiary, XS + 1, 46, E, 46, XS, 46, Budget);
          for I in Rows'Range loop
-            Done_Any := Try (Tertiary, XS + 1, North_T (I), XS + 7, North_T (I),
-                             XS, North_T (I), Budget);
-            Done_Any := Try (Tertiary, XS + 1, South_T (I), XS + 7, South_T (I),
+            Done_Any := Try (Tertiary, XS + 1, South_T (I), E, South_T (I),
                              XS, South_T (I), Budget);
          end loop;
-         for I in Rows3'Range loop
-            if G.Map (XS, 40).Seg /= 0 and then G.Segs (G.Map (XS, 40).Seg).Done then
-               Done_Any := Try (Drain, XS + 1, North_D (I), XS + 7, North_D (I),
+         if G.Map (XS, 52).Seg /= 0 and then G.Segs (G.Map (XS, 52).Seg).Done then
+            for I in Rows5'Range loop
+               Done_Any := Try (Drain, XS + 1, South_D (I), E, South_D (I),
                                 -1, 0, Budget);
-               Done_Any := Try (Drain, XS + 1, South_D (I), XS + 7, South_D (I),
-                                -1, 0, Budget);
-            end if;
-         end loop;
+            end loop;
+         end if;
       end loop;
       if G.Irrigated >= 400 then
-         Done_Any := Try (Primary, 3, 72, 40, 72, -1, 0, Budget);
-         Done_Any := Try (Primary, 3, 10, 40, 10, -1, 0, Budget);
-         for X of Field_X loop
-            Done_Any := Try (Field_Canal, X, 71, X, 65, X, 72, Budget);
-            Done_Any := Try (Field_Canal, X, 74, X, 80, X, 73, Budget);
-            Done_Any := Try (Field_Canal, X, 9, X, 3, X, 10, Budget);
-            Done_Any := Try (Field_Canal, X, 12, X, 18, X, 11, Budget);
+         Done_Any := Try (Primary, 3, 20, 40, 20, -1, 0, Budget);
+         Done_Any := Try (Primary, 41, 20, 66, 20, 40, 20, Budget);
+         for XS of NE_Sec loop
+            Done_Any := Try (Secondary, XS, 22, XS, 41, XS, 21, Budget);
+            Done_Any := Try (Secondary, XS, 19, XS, 2, XS, 20, Budget);
+            for I in Rows3'Range loop
+               Done_Any := Try (Tertiary, XS + 1, NE_South (I), XS + 7, NE_South (I),
+                                XS, NE_South (I), Budget);
+               Done_Any := Try (Tertiary, XS + 1, NE_North (I), XS + 7, NE_North (I),
+                                XS, NE_North (I), Budget);
+            end loop;
          end loop;
       end if;
    end Expand;
@@ -405,7 +422,7 @@ package body Smallholding.Auto is
          R := Place_Building (Waste_Disposal);
       end if;
       if Count_Any (Shaduf) = 0 and then G.Year >= 3 then
-         R := Sim.Place (Shaduf, 5, 43);
+         R := Sim.Place (Shaduf, 5, 52);
       end if;
       --  New canals within this year's spare planning capacity.
       if Sim.Works_Pending < 8 then

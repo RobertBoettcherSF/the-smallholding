@@ -13,6 +13,8 @@ package Smallholding.Report is
    procedure Build_Annual;
    procedure Build_Summaries;
    procedure Build_Full;
+   procedure Build_Quarters;   --  one line per quarter: zone and stats
+   procedure Put_Zone (Z : Zone_Kind);
 
    --  Append to the buffer (no secondary stack: nothing returns a String).
    procedure Put (S : String);

@@ -1,6 +1,7 @@
 with Smallholding.State; use Smallholding.State;
 with Smallholding.Grid;
 with Smallholding.Crops;
+with Smallholding.Zones;
 
 package body Smallholding.Hydraulics is
 
@@ -64,6 +65,7 @@ package body Smallholding.Hydraulics is
       Len  : Integer;
       W    : Positive;
       Near : Boolean := False;
+      Zone_Bad : Boolean := False;
    begin
       if T = No_Canal then
          return E_Tier;
@@ -103,8 +105,14 @@ package body Smallholding.Hydraulics is
             then
                return E_Occupied;
             end if;
+            if not Zones.Allows_Canal (T, Zones.Zone_At (X, Y)) then
+               Zone_Bad := True;
+            end if;
          end;
       end loop;
+      if Zone_Bad then
+         return E_Zone;
+      end if;
       if T = Drain then
          return (if Parent = 0 then 0 else E_Parent);
       end if;
@@ -208,6 +216,9 @@ package body Smallholding.Hydraulics is
             end if;
             if not Grid.Free (X + DX, Y + DY) then
                return E_Occupied;
+            end if;
+            if not Zones.Allows_Structure (K, Zones.Zone_At (X + DX, Y + DY)) then
+               return E_Zone;
             end if;
          end loop;
       end loop;

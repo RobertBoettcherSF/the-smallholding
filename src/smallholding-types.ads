@@ -131,6 +131,18 @@ package Smallholding.Types is
    E_Tier     : constant := -16;
    E_Fitted   : constant := -17;
    E_Wall     : constant := -18;   --  a mudbrick wall blocks the way
+   E_Zone     : constant := -19;   --  the quarter's zone does not allow it
+
+   --  The tract is zoned in four exact 42 x 42 quarters.
+   Half : constant := 42;
+   type Quarter is (Q_NW, Q_NE, Q_SW, Q_SE);
+   type Zone_Kind is
+     (Residential_Zone, Irrigation_Zone, Pasture_Zone, Reclamation_Zone,
+      Reserve_Zone);
+   type Zone_Array is array (Quarter) of Zone_Kind;
+   Default_Zones : constant Zone_Array :=
+     [Q_NW => Residential_Zone, Q_NE => Reclamation_Zone,
+      Q_SW => Irrigation_Zone, Q_SE => Pasture_Zone];
 
    type Tile is record
       Terr          : Terrain := Steppe;
@@ -353,6 +365,7 @@ package Smallholding.Types is
       Dispensed_Year : Integer := 0;
       Founder      : String (1 .. 24) := [others => ' '];   --  custom founder name
       Founder_Len  : Natural := 0;                           --  0 = the Sumerian default
+      Zones        : Zone_Array := Default_Zones;            --  zone of each quarter
    end record;
 
 end Smallholding.Types;

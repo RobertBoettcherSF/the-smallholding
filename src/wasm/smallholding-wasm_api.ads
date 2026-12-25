@@ -78,6 +78,19 @@ package Smallholding.Wasm_Api is
    function Dispense return Integer
      with Export, Convention => C, External_Name => "sh_dispense";
 
+   --  Zoning: quarter 0 NW, 1 NE, 2 SW, 3 SE; zone 0 Residential,
+   --  1 Irrigation, 2 Pasture, 3 Reclamation, 4 Reserve. Stat: 0 tiles,
+   --  1 irrigated, 2 planted, 3 plots, 4 buildings, 5 avg salinity,
+   --  6 salt flats, 7 marshes, 8 canal tiles.
+   function Set_Quarter_Zone (Q, Z : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_zone_set";
+   function Get_Quarter_Zone (Q : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_zone_get";
+   function Quarter_Stat (Q, S : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_quarter_stat";
+   function Quarter_At (X, Y : Integer) return Integer
+     with Export, Convention => C, External_Name => "sh_quarter_at";
+
    --  Flat state view: Sync fills it; Ptr gives its byte address and
    --  Off (section) the index of each section (see app.js).
    function Sync return Integer
@@ -88,7 +101,7 @@ package Smallholding.Wasm_Api is
      with Export, Convention => C, External_Name => "sh_off";
 
    --  Text: 0 annual, 1 summaries, 2 full report; 3 name (Arg = index),
-   --  4 report line label (Arg = line). Returns the length.
+   --  4 report line label (Arg = line), 5 quarter lines. Returns the length.
    function Text (Kind, Arg : Integer) return Integer
      with Export, Convention => C, External_Name => "sh_text";
    function Text_Ptr return Integer

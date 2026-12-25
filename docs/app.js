@@ -9,7 +9,7 @@ var LINES = [];
 var ui = { view: "term", layer: "hold", zoom: 2, panX: 0, panY: 0, follow: true,
   tool: "inspect", pick: null, sel: null, desk: false, mod: 1, auto: false, autoT: 0,
   sound: false, diag: false, lastErr: "", shownY15: false, shownEnd: false, hover: null,
-  isoZoom: 1, isoOX: 0, isoOY: 0, frameMs: 0 };
+  isoZoom: 1, isoOX: 0, isoOY: 0, frameMs: 0, zones: true };
 
 var TERR = ["River", "Levee", "Alluvium", "Marsh", "Salt flat", "Steppe"];
 var TIER = ["none", "Primary canal", "Secondary canal", "Tertiary canal", "Field canal", "Drain"];
@@ -39,7 +39,18 @@ var ERR = { "-1": "outside the holding", "-2": "a canal must run straight or dia
   "-10": "that person cannot take the office", "-11": "the holding has ended", "-12": "not enough grain",
   "-13": "the creditors refuse more credit", "-14": "that work is not finished", "-15": "it must be next to a canal",
   "-16": "the wrong canal tier for that", "-17": "already fitted",
-  "-18": "the mudbrick wall blocks the way" };
+  "-18": "the mudbrick wall blocks the way",
+  "-19": "that quarter's zone does not allow it (Residential: houses and buildings; Irrigation: canals, plots, wells, shaduf, Canal Gatehouse; Pasture: sheepfolds, wells; Reclamation: canals, plots, wells; Reserve: nothing new). Change a quarter's zone at the Office Desk, Head of Household" };
+// ---- the four 42 x 42 quarters (zones live in the Ada state) ----------
+var HALF = 42, QN = ["NW", "NE", "SW", "SE"];
+var ZONE = ["Residential", "Irrigation", "Pasture", "Reclamation", "Reserve"];
+var ZCOL = ["#f0c27a", "#6cc4ff", "#9ad67f", "#e3a8ff", "#b8b0a0"];
+var QSTAT = ["tiles", "irrigated", "planted", "plots", "buildings", "avg salinity", "salt flats", "marshes", "canal tiles"];
+var QRANGE = ["x 0\u201341, y 0\u201341", "x 42\u201383, y 0\u201341", "x 0\u201341, y 42\u201383", "x 42\u201383, y 42\u201383"];
+function quarterOf(x, y) { return (y >= HALF ? 2 : 0) + (x >= HALF ? 1 : 0); }
+function zoneOf(q) { return V[OFF[14] + q * 10]; }
+function qstat(q, k) { return V[OFF[14] + q * 10 + 1 + k]; }
+function quarterLabel(q) { return QN[q] + " \u00b7 " + ZONE[zoneOf(q)]; }
 var HOME = ["", "Homestead mudbrick wall", "Homestead door", "Homestead interior (floor)"];
 function kinLabel(r) {
   var f = r.female;
@@ -226,6 +237,7 @@ function drawTerm() {
     for (var x = ui.panX; x < ui.panX + cols; x++) {
       var g = glyph(x, y), pick = ui.pick && ui.pick.x === x && ui.pick.y === y, sel = ui.selTile && ui.selTile.x === x && ui.selTile.y === y;
       var b = pick ? "#7a5a00" : sel ? "#30405a" : g[2];
+      if (!b && ui.zones && (x === HALF - 1 || x === HALF || y === HALF - 1 || y === HALF)) b = (x === HALF - 1 || x === HALF) && (y === HALF - 1 || y === HALF) ? "#3a3024" : "#211c16";
       if (g[1] !== rc || b !== rb) {
         if (run) line += '<span style="color:' + rc + (rb ? ';background:' + rb : '') + '">' + esc(run) + "</span>";
         run = ""; rc = g[1]; rb = b;
@@ -236,6 +248,19 @@ function drawTerm() {
     out.push(line);
   }
   el.innerHTML = out.join("\n");
+  drawZoneLabels(d, cols, rows);
+}
+function drawZoneLabels(d, cols, rows) {
+  var z = $("zlbl"), h = "";
+  if (ui.zones && ui.view === "term") {
+    for (var q = 0; q < 4; q++) {
+      var qx = (q & 1) ? HALF : 0, qy = (q & 2) ? HALF : 0;
+      var ix = Math.max(qx, ui.panX), iy = Math.max(qy, ui.panY);
+      if (ix > Math.min(qx + HALF - 1, ui.panX + cols - 1) || iy > Math.min(qy + HALF - 1, ui.panY + rows - 1)) continue;
+      h += '<span class="zl" style="left:' + Math.round(6 + (ix - ui.panX) * d.cw + 3) + "px;top:" + Math.round(6 + (iy - ui.panY) * d.ch + 2) + "px;color:" + ZCOL[zoneOf(q)] + '">' + esc(quarterLabel(q)) + "</span>";
+    }
+  }
+  z.innerHTML = h;
 }
 function termTile(ev) {
   var d = termDims(), r = $("term").getBoundingClientRect();
@@ -251,6 +276,7 @@ function drawIso() {
   if (c.width !== wrap.clientWidth * dpr || c.height !== wrap.clientHeight * dpr) {
     c.width = wrap.clientWidth * dpr; c.height = wrap.clientHeight * dpr;
   }
+  $("zlbl").innerHTML = "";
   var g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = "#0c0a08"; g.fillRect(0, 0, c.width, c.height);
   var q = isoGeom(), hw = q.hw, hh = q.hh;
@@ -290,6 +316,24 @@ function drawIso() {
       }
     }
   }
+  if (ui.zones) drawIsoZones(g, ox, oy, hw, hh);
+}
+function drawIsoZones(g, ox, oy, hw, hh) {
+  function pt(cx, cy) { return [(cx - cy) * hw + ox, (cx + cy) * hh + oy]; }
+  var b = HALF - 0.5, lo = -0.5, hi = SIZE - 0.5, a1, a2;
+  g.save();
+  if (g.setLineDash) g.setLineDash([6, 4]);
+  g.strokeStyle = "rgba(255,226,160,0.55)"; g.lineWidth = 1.5;
+  a1 = pt(b, lo); a2 = pt(b, hi); g.beginPath(); g.moveTo(a1[0], a1[1]); g.lineTo(a2[0], a2[1]); g.stroke();
+  a1 = pt(lo, b); a2 = pt(hi, b); g.beginPath(); g.moveTo(a1[0], a1[1]); g.lineTo(a2[0], a2[1]); g.stroke();
+  if (g.setLineDash) g.setLineDash([]);
+  g.font = "600 12px system-ui, sans-serif"; g.textAlign = "center";
+  for (var q = 0; q < 4; q++) {
+    var c = pt((q & 1) ? HALF + 4 : HALF - 5, (q & 2) ? HALF + 4 : HALF - 5), s = quarterLabel(q);
+    g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(c[0] - s.length * 3.4 - 4, c[1] - 11, s.length * 6.8 + 8, 16);
+    g.fillStyle = ZCOL[zoneOf(q)]; g.fillText(s, c[0], c[1] + 1);
+  }
+  g.restore();
 }
 function drawBlock(g, st, sx, sy, hw, hh) {
   var n = st.fp >= 4 ? 2 : 1, h = hh * (st.k === 10 ? 5 : st.k === 3 ? 3.5 : st.k <= 2 ? 1.5 : 2.5);
@@ -336,6 +380,7 @@ function isoTile(ev) {
 function describe(x, y) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return "outside the holding";
   var t = tile(x, y), s = "(" + x + "," + y + ") " + (t.home ? HOME[t.home] + (t.home === 2 ? (t.doorOpen ? " (open /)" : " (shut +)") : "") : TERR[t.terr] + ", band " + t.elev);
+  s += "\nQuarter: " + quarterLabel(quarterOf(x, y));
   if (x === H(26) && y === H(27)) s += "\n@ " + nm(person(H(12)).name) + ", Head of Household";
   if (peopleAt[x + "," + y]) s += "\n" + personLine(peopleAt[x + "," + y]);
   if (t.home) { s += "\n1 tile = 100 m\u00b2 (1/36 iku)"; return s; }
@@ -416,12 +461,13 @@ function dispenserPanel() {
 }
 function drawSelection() {
   var el = $("selection"), s = ui.sel;
-  if (!s) { el.innerHTML = '<span class="muted">Click a canal, building or plot with the Inspect tool, or press E beside a station.</span>'; return; }
+  if (!s) { el.innerHTML = ui.selTile ? esc(describe(ui.selTile.x, ui.selTile.y)).replace(/\n/g, "<br>") : '<span class="muted">Click a canal, building or plot with the Inspect tool, or press E beside a station.</span>'; return; }
   if (s.person) { var pr = person(s.person); el.innerHTML = pr.st === 1 ? "<b>" + esc(nm(pr.name)) + "</b> \u00b7 " + kinLabel(pr) + "<br>Age " + pr.age + " \u00b7 health " + pr.health + "%<br>" + esc(nm(pr.name)) + " " + esc(greeting(pr)) : "No one is here now."; }
   else if (s.home) el.innerHTML = "<b>" + HOME[s.home] + "</b><br>" + (s.home === 2 ? "Bump it or press E beside it to open; E again closes it when the doorway is clear." : s.home === 1 ? "Mudbrick: the @ cannot pass." : "The family lives here: the wife and children stand inside.");
   else if (s.seg) el.innerHTML = segControls(s.seg);
   else if (s.disp) el.innerHTML = dispenserPanel();
-  else if (s.st) { var st = struct(s.st); el.innerHTML = st.k === 11 ? dispenserPanel() : "<b>" + STRUCT[st.k] + "</b> at (" + st.x + "," + st.y + ")<br>" + (st.done ? "Condition " + st.cond + "%" : "Being built") + (st.k === 12 ? "<br>Fill " + st.fill + " \u00b7 composted " + st.comp + "<br>Walk the @ here and press E to compost it." : ""); }
+  else if (s.st) { var st = struct(s.st); el.innerHTML = (st.k === 11 ? dispenserPanel() : "<b>" + STRUCT[st.k] + "</b> at (" + st.x + "," + st.y + ")<br>" + (st.done ? "Condition " + st.cond + "%" : "Being built") + (st.k === 12 ? "<br>Fill " + st.fill + " \u00b7 composted " + st.comp + "<br>Walk the @ here and press E to compost it." : "")); }
+  if (ui.selTile) el.innerHTML += '<br><span class="muted">Quarter: ' + esc(quarterLabel(quarterOf(ui.selTile.x, ui.selTile.y))) + "</span>";
 }
 function runFn(f) {
   var a = f.split(":"), s = +a[1], v = +a[2];
@@ -445,6 +491,7 @@ function runFn(f) {
     case "selseg": ui.sel = { seg: s }; refresh(); break;
     case "download": download(); break;
     case "summ": showReport("Performance reports", text(1)); break;
+    case "zone": var zr = W.sh_zone_set(s, v); act(zr < 0 ? "Zoning" : QN[s] + " quarter zoned " + ZONE[v], zr < 0 ? zr : 0); break;
   }
 }
 function onRange(name, val) {
@@ -474,6 +521,18 @@ function holderLine(o) {
   }
   return h;
 }
+function zoningPanel() {
+  var h = '<h4>4-Quarter Zoning</h4><p class="muted" style="margin:2px 0 6px">Four 42 \u00d7 42 quarters. New buildings, canals and reclaimed plots must suit the zone: Residential takes the house and every building; Irrigation canals, plots, wells, shaduf and the Canal Gatehouse; Pasture sheepfolds and wells; Reclamation canals, plots and wells; Reserve nothing new. Primary canals and drains may cross any quarter.</p><div class="qgrid">';
+  for (var q = 0; q < 4; q++) {
+    var z = zoneOf(q);
+    h += '<div class="qcell" style="border-color:' + ZCOL[z] + '"><b style="color:' + ZCOL[z] + '">' + QN[q] + " \u00b7 " + ZONE[z] + '</b> <span class="muted">' + QRANGE[q] + "</span>" +
+      "<div>irrigated <b>" + qstat(q, 1) + "</b> \u00b7 planted <b>" + qstat(q, 2) + "</b> \u00b7 plots " + qstat(q, 3) + "</div>" +
+      "<div>buildings <b>" + qstat(q, 4) + "</b> \u00b7 canal tiles " + qstat(q, 8) + " \u00b7 avg salinity <b>" + qstat(q, 5) + "%</b></div>" +
+      "<div>salt flats " + qstat(q, 6) + " \u00b7 marshes " + qstat(q, 7) + '</div><div class="row">' +
+      ZONE.map(function (n, k) { return '<button data-fn="zone:' + q + ":" + k + '" class="' + (k === z ? "on" : "") + '">' + n + "</button>"; }).join("") + "</div></div>";
+  }
+  return h + "</div>";
+}
 function drawDesk() {
   if (!ui.desk) return;
   $("deskNav").innerHTML = MODS.map(function (m) { return '<button data-fn="mod:' + m[0] + '" class="' + (ui.mod === m[0] ? "on" : "") + '"><kbd>' + m[0] + "</kbd> " + m[1] + "</button>"; }).join("");
@@ -484,6 +543,7 @@ function drawDesk() {
     h += "<h4>Ration for crews</h4><div class=row><input type=range min=20 max=60 value=" + H(3) + ' data-range="ration"><b>' + H(3) + " L/month</b> <span class=muted>(20 lower limit, 60 upper, 40 ideal; efficiency " + H(47) + "%)</span></div>";
     h += "<p>Household food need " + num(H(22)) + " L a year \u00b7 family labour " + H(15) + " points \u00b7 living at home " + H(38) + "</p>";
     h += "<p>" + btn("Open the Family Ledger", "mod:7") + " " + btn("Retire as a city-state hub", "retire", !H(2)) + "</p>";
+    h += zoningPanel();
   }
   if (m === 2) {
     h += "<p>River this year: <b>" + RIVER[H(10)] + "</b> (stage band " + H(11) + ") \u00b7 upstream dispute " + H(35) + "% \u00b7 planning " + H(14) + "/" + H(13) + "</p>";
@@ -640,7 +700,7 @@ function drawDiag() {
     "\nstate hash " + hx(W.sh_hash_hi()) + hx(W.sh_hash_lo()) + "\nactions " + H(46) + "  segments " + H(39) + "  works " + H(36) +
     "\nview " + V.length + " ints  frame " + ui.frameMs.toFixed(1) + " ms  cues " + (ui.cueN || 0) +
     "\n@ " + H(26) + "," + H(27) + " facing " + H(28) + "," + H(29) + "  last act " + H(30) + "/" + H(31) +
-    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\nlast error: " + (ui.lastErr || "-");
+    "\nunits fam " + H(15) + " gang " + H(16) + " field " + H(17) + "\n" + text(5).trim() + "\nlast error: " + (ui.lastErr || "-");
 }
 var IMSG = ["Nothing here to use.", "Food Dispenser", "Waste composted", "The waste pit is empty.", "Well", "Gate turned", "Building", "Plot", "Canal", "The river.", "", "", "", "", ""];
 function interact() {
@@ -700,12 +760,14 @@ function onKey(e) {
   if (e.key === "A") { ui.auto ? stopAuto() : startAuto(); return; }
   if (e.key === "S") { toggleSound(); return; }
   if (key === "c") { ui.follow = true; refresh(); return; }
+  if (key === "z" && !e.ctrlKey && !e.metaKey) { toggleZones(); return; }
   if (key === "+" || key === "=") { zoom(1); return; }
   if (key === "-") { zoom(-1); return; }
   if (KEYS[key] && !e.ctrlKey && !e.metaKey) { move(KEYS[key][0], KEYS[key][1]); e.preventDefault(); }
 }
 function zoom(d) { if (ui.view === "term") ui.zoom = Math.max(0, Math.min(FONTS.length - 1, ui.zoom + d)); else ui.isoZoom = Math.max(0.5, Math.min(4, ui.isoZoom * (d > 0 ? 1.25 : 0.8))); refresh(); }
 function toggleView() { ui.view = ui.view === "term" ? "iso" : "term"; $("term").style.display = ui.view === "term" ? "block" : "none"; $("iso").style.display = ui.view === "iso" ? "block" : "none"; $("bView").innerHTML = "View: " + (ui.view === "term" ? "Terminal" : "Isometric") + " <kbd>V</kbd>"; refresh(); }
+function toggleZones() { ui.zones = !ui.zones; $("bZones").innerHTML = "Zones: " + (ui.zones ? "on" : "off") + " <kbd>Z</kbd>"; $("bZones").classList.toggle("on", ui.zones); refresh(); }
 function toggleLayer() { ui.layer = ui.layer === "hold" ? "canal" : "hold"; $("bLayer").innerHTML = "Map: " + (ui.layer === "hold" ? "Holding" : "Canal works") + " <kbd>M</kbd>"; refresh(); }
 function toggleSound() { ui.sound = !ui.sound; if (ui.sound) { audio().resume(); tone(660, 0.1, "sine", 0.08); } $("bSound").innerHTML = "Sound: " + (ui.sound ? "on" : "off") + " <kbd>⇧S</kbd>"; $("bSound").classList.toggle("on", ui.sound); }
 
@@ -719,7 +781,7 @@ function wire() {
   $("deskOv").addEventListener("mousedown", function (e) { if (e.target.id === "deskOv") closeDesk(); });
   $("repClose").onclick = function () { closeReport(); if (ui.auto && ui.autoPaused) startAuto(); };
   $("repDl").onclick = download;
-  $("bView").onclick = toggleView; $("bLayer").onclick = toggleLayer;
+  $("bView").onclick = toggleView; $("bLayer").onclick = toggleLayer; $("bZones").onclick = toggleZones;
   $("bYear").onclick = endYear; $("bAuto").onclick = function () { ui.auto ? stopAuto() : startAuto(); };
   $("bSound").onclick = toggleSound; $("bNew").onclick = newGame;
   $("bAct").onclick = interact; $("bCentre").onclick = function () { ui.follow = true; refresh(); };
@@ -757,7 +819,7 @@ async function boot() {
     sh_abort: function (line) { ui.lastErr = "Ada run-time check failed (line " + line + ")"; throw new Error(ui.lastErr); },
     __gnat_put_exception: function () { } } });
   W = res.instance.exports; MEM = W.memory;
-  for (var i = 0; i <= 13; i++) OFF[i] = W.sh_off(i);
+  for (var i = 0; i <= 14; i++) OFF[i] = W.sh_off(i);
   for (var k = 1; k <= 33; k++) NAMES[k] = text(3, k);
   fetch("version.txt", { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { var v = t.trim(); $("stamp").textContent = v.split(" ")[0] || v; $("stamp").title = v; ui.version = v; }).catch(function () { });
   wire(); toolOpts(); newGame();

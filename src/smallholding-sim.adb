@@ -7,6 +7,7 @@ with Smallholding.Offices;
 with Smallholding.Economy;
 with Smallholding.Events;
 with Smallholding.Names;
+with Smallholding.Zones;
 
 package body Smallholding.Sim is
 
@@ -56,26 +57,28 @@ package body Smallholding.Sim is
       N : Natural;
       pragma Unreferenced (N);
    begin
-      --  Plots of the starting strip and the homestead garden.
+      --  Zoning: the house stands in the NW (Residential) quarter, the
+      --  fields and their canals lie wholly in the SW (Irrigation) quarter
+      --  (Y 42 and below); the primary runs along Y 50 .. 51.
       for X in 7 .. 19 loop
-         for Y in 34 .. 49 loop
+         for Y in 43 .. 58 loop
             G.Map (X, Y).Plot := True;
          end loop;
       end loop;
       for X in 4 .. 6 loop
-         for Y in 43 .. 49 loop
+         for Y in 52 .. 58 loop
             G.Map (X, Y).Plot := True;
          end loop;
       end loop;
-      Hydraulics.Add_Segment (Primary, 3, 41, 18, 41, 0, Id);
+      Hydraulics.Add_Segment (Primary, 3, 50, 18, 50, 0, Id);
       Hydraulics.Complete_Segment (Id);
-      Hydraulics.Add_Segment (Field_Canal, 10, 40, 10, 34, 1, Id);
+      Hydraulics.Add_Segment (Field_Canal, 10, 49, 10, 43, 1, Id);
       Hydraulics.Complete_Segment (Id);
-      Hydraulics.Add_Segment (Field_Canal, 10, 43, 10, 49, 1, Id);
+      Hydraulics.Add_Segment (Field_Canal, 10, 52, 10, 58, 1, Id);
       Hydraulics.Complete_Segment (Id);
-      Hydraulics.Add_Segment (Field_Canal, 16, 40, 16, 34, 1, Id);
+      Hydraulics.Add_Segment (Field_Canal, 16, 49, 16, 43, 1, Id);
       Hydraulics.Complete_Segment (Id);
-      Hydraulics.Add_Segment (Field_Canal, 16, 43, 16, 49, 1, Id);
+      Hydraulics.Add_Segment (Field_Canal, 16, 52, 16, 58, 1, Id);
       Hydraulics.Complete_Segment (Id);
       --  The walk-in homestead: a 5 x 5 mudbrick hull on the levee with
       --  its door at (7, 36) facing the fields; the Food Dispenser and the
@@ -84,26 +87,24 @@ package body Smallholding.Sim is
       Hydraulics.Complete_Structure (St);
       Hydraulics.Add_Structure (Food_Dispenser, 8, 35, St);
       Hydraulics.Complete_Structure (St);
-      Hydraulics.Add_Structure (Well, 7, 45, St);
+      Hydraulics.Add_Structure (Well, 7, 54, St);
       Hydraulics.Complete_Structure (St);
       Hydraulics.Add_Structure (Waste_Disposal, 8, 37, St);
       Hydraulics.Complete_Structure (St);
-      G.Map (8, 36).Plot := False;   --  the path to the door
-      --  A kitchen strip between the house and the primary canal makes up
-      --  the plots the walled house now covers.
+      --  A kitchen strip just north of the primary canal.
       for X in 3 .. 8 loop
-         for Y in 39 .. 40 loop
+         for Y in 48 .. 49 loop
             G.Map (X, Y).Plot := True;
          end loop;
       end loop;
+      N := Crops.Plant (7, 52, 13, 58, Barley);
       N := Crops.Plant (7, 43, 13, 49, Barley);
-      N := Crops.Plant (7, 34, 13, 40, Barley);
-      N := Crops.Plant (3, 39, 6, 40, Barley);
-      N := Crops.Plant (14, 43, 15, 49, Emmer);
-      N := Crops.Plant (14, 34, 15, 37, Sesame);
-      N := Crops.Plant (4, 44, 6, 47, Date_Palm);
+      N := Crops.Plant (3, 48, 6, 49, Barley);
+      N := Crops.Plant (14, 52, 15, 58, Emmer);
+      N := Crops.Plant (14, 43, 15, 46, Sesame);
+      N := Crops.Plant (4, 53, 6, 56, Date_Palm);
       for X in 4 .. 6 loop
-         for Y in 44 .. 47 loop
+         for Y in 53 .. 56 loop
             G.Map (X, Y).Palm_Age := 6;   --  an old family garden
          end loop;
       end loop;
@@ -335,6 +336,7 @@ package body Smallholding.Sim is
    function Reclaim (X0, Y0, X1, Y1 : Integer) return Integer is
       Days : Natural := 0;
       Tiles : Natural := 0;
+      Barred : Natural := 0;
    begin
       Log (10, X0, Y0, X1, Y1, 0);
       if not Running then
@@ -350,6 +352,11 @@ package body Smallholding.Sim is
             begin
                if not M.Plot and then not M.Reclaim and then M.Terr /= River
                  and then M.Canal = No_Canal and then M.Struct = 0
+                 and then not Zones.Allows_Plot (Zones.Zone_At (X, Y))
+               then
+                  Barred := Barred + 1;
+               elsif not M.Plot and then not M.Reclaim and then M.Terr /= River
+                 and then M.Canal = No_Canal and then M.Struct = 0
                then
                   Tiles := Tiles + 1;
                   Days := Days + (case M.Terr is
@@ -360,7 +367,7 @@ package body Smallholding.Sim is
          end loop;
       end loop;
       if Tiles = 0 then
-         return E_Occupied;
+         return (if Barred > 0 then E_Zone else E_Occupied);
       end if;
       return Add_Work (Reclaim_Land, Tiles, Days, 1 + Tiles / 20,
                        Integer'Min (X0, X1), Integer'Min (Y0, Y1),
@@ -388,6 +395,24 @@ package body Smallholding.Sim is
       G.Gangs_Wanted := N;
       return 0;
    end Set_Gangs;
+
+   function Set_Quarter_Zone (Q, Z : Integer) return Integer is
+   begin
+      Log (23, Q, Z, 0, 0, 0);
+      if Q not in 0 .. Quarter'Pos (Quarter'Last) then
+         return E_Bounds;
+      end if;
+      if Z not in 0 .. Zone_Kind'Pos (Zone_Kind'Last) then
+         return E_Unknown;
+      end if;
+      Zones.Set_Quarter_Zone (Quarter'Val (Q), Zone_Kind'Val (Z));
+      return Z;
+   end Set_Quarter_Zone;
+
+   function Get_Quarter_Zone (Q : Integer) return Integer is
+     (if Q in 0 .. Quarter'Pos (Quarter'Last)
+      then Zone_Kind'Pos (Zones.Get_Quarter_Zone (Quarter'Val (Q)))
+      else E_Bounds);
 
    function Set_Ration (L : Integer) return Integer is
    begin
@@ -496,7 +521,7 @@ package body Smallholding.Sim is
       Y1 := Clamp (Integer'Max (G.Segs (S).Y0, G.Segs (S).Y1) + Rch
                    + (if G.Segs (S).T = Primary then 1 else 0), 0, Size - 1);
       R := Reclaim (X0, Y0, X1, Y1);
-      if R > 0 or else R = E_Occupied then
+      if R > 0 or else R = E_Occupied or else R = E_Zone then
          G.Segs (S).Claimed := True;
       end if;
       return R;
@@ -706,6 +731,7 @@ package body Smallholding.Sim is
                   begin
                      if not M.Plot and then M.Terr /= River
                        and then M.Canal = No_Canal and then M.Struct = 0
+                       and then Zones.Allows_Plot (Zones.Zone_At (X, Y))
                      then
                         if M.Terr in Levee | Alluvium | Steppe then
                            M.Plot := True;

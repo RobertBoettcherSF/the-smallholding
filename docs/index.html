@@ -45,6 +45,11 @@ pre.rep { white-space:pre-wrap; font-size:12.5px; background:#17130e; padding:8p
 .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0; }
 .muted { color:var(--dim); }
 .err { color:#ff8a6a; }
+#zlbl { position:absolute; inset:0; pointer-events:none; }
+#zlbl .zl { position:absolute; font:600 11px system-ui, sans-serif; background:#000a; padding:0 5px; border-radius:3px; white-space:nowrap; opacity:.9; }
+.qgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.qcell { border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; background:#1c1711; }
+.qcell .row button { padding:1px 6px; font-size:12px; }
 #diag { position:fixed; right:8px; bottom:8px; background:#000c; color:#9fe39f; font:12px monospace; padding:8px; border:1px solid #2f5f2f; white-space:pre; display:none; z-index:40; }
 @media (max-width: 800px) { main { flex-direction:column; height:auto; } #mapwrap { height:60vh; } #side { width:auto; } .desk nav { width:150px; } }
 </style>
@@ -56,6 +61,7 @@ pre.rep { white-space:pre-wrap; font-size:12.5px; background:#17130e; padding:8p
   <button id="bLedger" title="Family Ledger (L)">Family Ledger <kbd>L</kbd></button>
   <button id="bView" title="Switch between terminal and isometric view (V)">View: Terminal <kbd>V</kbd></button>
   <button id="bLayer" title="Holding map or canal works map (M)">Map: Holding <kbd>M</kbd></button>
+  <button id="bZones" class="on" title="Quarter grid and zone labels on the map (Z)">Zones: on <kbd>Z</kbd></button>
   <button id="bYear" title="End the year (Shift+Y)">End year <kbd>⇧Y</kbd></button>
   <button id="bAuto" title="Let the Auto steward play (Shift+A)">Auto: off <kbd>⇧A</kbd></button>
   <button id="bSound" title="Sound is off by default (Shift+S)">Sound: off <kbd>⇧S</kbd></button>
@@ -67,7 +73,7 @@ pre.rep { white-space:pre-wrap; font-size:12.5px; background:#17130e; padding:8p
 </header>
 <div id="hud"></div>
 <main>
-  <div id="mapwrap"><pre id="term"></pre><canvas id="iso"></canvas></div>
+  <div id="mapwrap"><pre id="term"></pre><canvas id="iso"></canvas><div id="zlbl"></div></div>
   <aside id="side">
     <div class="row"><span class="muted">Tool</span>
       <select id="tool">

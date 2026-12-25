@@ -45,6 +45,7 @@ package body Smallholding.State is
       G.Debt_Strikes := 0;
       G.Seed_Kept := 0;
       G.Founder_Len := 0;
+      G.Zones := Default_Zones;
       for I in G.Founder'Range loop
          G.Founder (I) := ' ';
       end loop;
@@ -287,6 +288,9 @@ package body Smallholding.State is
       end loop;
       Fold (H, G.Debt);
       Fold (H, G.Player_X + 128 * G.Player_Y);
+      for Q in Quarter loop
+         Fold (H, Zone_Kind'Pos (G.Zones (Q)) + 8 * Quarter'Pos (Q));
+      end loop;
       Fold (H, G.Founder_Len);
       for I in 1 .. G.Founder_Len loop
          Fold (H, Character'Pos (G.Founder (I)));

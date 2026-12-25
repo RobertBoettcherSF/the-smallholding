@@ -17,12 +17,14 @@ globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
 globalThis.document = { getElementById: el, addEventListener() {}, querySelectorAll() { return []; }, createElement() { return el("x" + Math.random()); }, body: el("body") };
 globalThis.performance = performance;
 globalThis.fetch = async (u) => ({ ok: true, arrayBuffer: async () => readFileSync(dir + "/" + u), text: async () => readFileSync(dir + "/" + u, "utf8") });
-const src = readFileSync(dir + "/app.js", "utf8") + "\n;globalThis.__t = { ui, move, interact, openDesk, drawDesk, toggleView, toggleLayer, endYear, refresh, H: function (i) { return H(i); }, W: function () { return W; }, boot };";
+const src = readFileSync(dir + "/app.js", "utf8") + "\n;globalThis.__t = { ui, move, interact, openDesk, drawDesk, toggleView, toggleLayer, endYear, refresh, H: function (i) { return H(i); }, W: function () { return W; }, boot, runFn, toggleZones, drawDiag };";
 let started = false;
-(0, eval)(src.replace(/boot\(\)\.catch[\s\S]*$/, "") + "\n;globalThis.__t = { ui, move, interact, openDesk, drawDesk, toggleView, toggleLayer, endYear, refresh, H: function (i) { return H(i); }, W: function () { return W; }, boot };");
+(0, eval)(src.replace(/boot\(\)\.catch[\s\S]*$/, "") + "\n;globalThis.__t = { ui, move, interact, openDesk, drawDesk, toggleView, toggleLayer, endYear, refresh, H: function (i) { return H(i); }, W: function () { return W; }, boot, runFn, toggleZones, drawDiag };");
 const t = globalThis.__t;
 await t.boot();
 if (process.env.DUMP) { console.log(els.term.innerHTML.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").split("\n").slice(0, 40).map(l => l.slice(0, 84)).join("\n")); console.log(els.status.textContent); console.log(els.hud.innerHTML.replace(/<[^>]+>/g, "")); }
+if (!/Quarter: NW \u00b7 Residential/.test(els.status.textContent)) throw new Error("Underfoot does not name the quarter: " + els.status.textContent);
+if (!/NW \u00b7 Residential/.test(els.zlbl.innerHTML)) throw new Error("no quarter label on the terminal view");
 t.move(-1, 0); t.move(-1, 0); t.move(-1, 0);
 if (!/Homestead interior/.test(els.status.textContent)) throw new Error("the @ did not get inside the homestead: " + els.status.textContent);
 t.move(-1, 0);
@@ -35,8 +37,16 @@ const term = els.term.innerHTML.replace(/<[^>]+>/g, "");
 if (!/[wc]/.test(term) || !/#/.test(term)) throw new Error("family or walls missing in the terminal view");
 t.move(1, 0); t.move(1, 0); t.move(1, 0); t.interact();
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
+t.openDesk(1);
+if (!/4-Quarter Zoning/.test(els.deskMod.innerHTML) || !/SW \u00b7 Irrigation/.test(els.deskMod.innerHTML)) throw new Error("the desk has no zoning grid");
+t.runFn("zone:1:1");
+if (!/NE \u00b7 Irrigation/.test(els.deskMod.innerHTML) || t.W().sh_zone_get(1) !== 1) throw new Error("rezoning NE from the desk failed");
+t.runFn("zone:1:3");
+t.ui.diag = true; t.drawDiag(); t.ui.diag = false;
+if (!/SW \(x 0-41, y 42-83\) Irrigation/.test(els.diag.textContent)) throw new Error("F9 has no quarter lines: " + els.diag.textContent);
+t.toggleZones(); t.refresh(); if (els.zlbl.innerHTML) throw new Error("zone labels stay on when toggled off"); t.toggleZones();
 t.toggleView(); t.refresh(); t.toggleLayer(); t.refresh(); t.toggleView();
 t.endYear();
 for (let y = 0; y < 30 && !t.H(1); y++) { t.W().sh_auto_year(0x5EED ^ 3); t.refresh(); }
 for (let m = 1; m <= 7; m++) { t.openDesk(m); }
-console.log("page ok: founder Toivo, walked in through the door, greeted the wife; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");
+console.log("page ok: founder Toivo, quarters labelled and rezoned from the desk, walked in through the door, greeted the wife; year " + t.H(0) + ", " + t.H(38) + " at home, desk modules and both views drew without error");
